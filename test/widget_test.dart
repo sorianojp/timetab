@@ -22,7 +22,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('What should we call you?'), findsOneWidget);
-    expect(find.text('Hi, student'), findsNothing);
+    expect(find.textContaining('student'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('student-name-continue')));
     await tester.pump();
@@ -35,7 +35,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('student-name-continue')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Hi, Maya'), findsOneWidget);
+    expect(find.textContaining(', Maya'), findsOneWidget);
     final preferences = await SharedPreferences.getInstance();
     expect(preferences.getString('timetab.profile.studentName'), 'Maya');
 
@@ -44,7 +44,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('What should we call you?'), findsNothing);
-    expect(find.text('Hi, Maya'), findsOneWidget);
+    expect(find.textContaining(', Maya'), findsOneWidget);
   });
 
   testWidgets('shows the student timetable dashboard', (tester) async {
@@ -52,10 +52,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('TimeTab'), findsOneWidget);
-    expect(find.text('Hi, Alex'), findsOneWidget);
+    expect(find.textContaining(', Alex'), findsOneWidget);
     expect(find.text('Dashboard'), findsWidgets);
-    expect(find.text('Schedule'), findsNothing);
-    expect(find.text('Today at a glance'), findsOneWidget);
+    expect(find.text('Week'), findsNothing);
+    expect(find.text('Build your timetable'), findsOneWidget);
   });
 
   testWidgets('opens the add class form', (tester) async {
@@ -64,7 +64,7 @@ void main() {
 
     await tester.tap(find.text('List'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Class'));
+    await tester.tap(find.byKey(const ValueKey('add-class-button')));
     await tester.pumpAndSettle();
 
     expect(find.text('Add a class'), findsOneWidget);
@@ -100,7 +100,7 @@ void main() {
 
     await tester.tap(find.text('List'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Class'));
+    await tester.tap(find.byKey(const ValueKey('add-class-button')));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextFormField).at(0), 'Design Lab');
@@ -135,7 +135,7 @@ void main() {
     await tester.tap(find.text('Grid'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Schedule'), findsOneWidget);
+    expect(find.text('Week'), findsOneWidget);
     expect(find.text('Mon'), findsOneWidget);
     expect(find.text('Tue'), findsOneWidget);
     expect(find.text('Sat'), findsOneWidget);
@@ -247,6 +247,125 @@ void main() {
     expect(
       Theme.of(tester.element(find.byType(Scaffold))).brightness,
       Brightness.dark,
+    );
+  });
+
+  test('finds the class in progress or the next one this week', () {
+    ScheduleItem item(String id, int day, int start, int end) => ScheduleItem(
+      id: id,
+      title: id,
+      room: '',
+      instructor: '',
+      dayIndex: day,
+      startMinute: start,
+      endMinute: end,
+      color: const Color(0xFF2563EB),
+    );
+    // Wednesday 2026-08-19, 9:30 AM.
+    final now = DateTime(2026, 8, 19, 9, 30);
+    final items = [
+      item('early', 2, 420, 480),
+      item('current', 2, 540, 600),
+      item('friday', 4, 480, 540),
+    ];
+
+    final current = nextUpcomingClass(items, now: now)!;
+    expect(current.item.id, 'current');
+    expect(current.daysAhead, 0);
+    expect(isScheduleInProgress(current.item, now: now), isTrue);
+
+    final later = nextUpcomingClass(items, now: DateTime(2026, 8, 19, 18))!;
+    expect(later.item.id, 'friday');
+    expect(later.daysAhead, 2);
+
+    final nextWeek = nextUpcomingClass([
+      items.first,
+    ], now: DateTime(2026, 8, 19, 18))!;
+    expect(nextWeek.daysAhead, 7);
+  });
+
+  testWidgets('adds one class to several days at once', (tester) async {
+    await tester.pumpWidget(const TimeTabApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('List'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mon'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('add-class-button')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextFormField).at(0), 'Calculus');
+    await tester.tap(find.text('Wed').last);
+    await tester.tap(find.text('Fri').last);
+    await tester.pump();
+    await tester.ensureVisible(find.text('Add 3 classes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add 3 classes'));
+    await tester.pumpAndSettle();
+
+    final preferences = await SharedPreferences.getInstance();
+    final saved = preferences.getString('timetab.schedule.items')!;
+    expect(RegExp('Calculus').allMatches(saved), hasLength(3));
+    expect(find.text('Calculus'), findsOneWidget);
+  });
+
+  testWidgets('swipes a class away and can undo', (tester) async {
+    setStoredScheduleItems(
+      '[{"id":"swipe-me","title":"Biology","room":"Lab 4","instructor":"Ms. Cruz","dayIndex":3,"startMinute":480,"endMinute":540,"color":4283217777}]',
+    );
+
+    await tester.pumpWidget(const TimeTabApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('List'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Thu'));
+    await tester.pumpAndSettle();
+
+    await tester.drag(find.text('Biology'), const Offset(-600, 0));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Biology'), findsNothing);
+    expect(find.text('Biology deleted'), findsOneWidget);
+
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Biology'), findsOneWidget);
+  });
+
+  testWidgets('dashboard shows up next card and today list', (tester) async {
+    final today = DateTime.now().weekday - 1;
+    setStoredScheduleItems(
+      '[{"id":"all-day","title":"Long Study Block","room":"Library","instructor":"","dayIndex":$today,"startMinute":0,"endMinute":1439,"color":4283217777}]',
+    );
+
+    await tester.pumpWidget(const TimeTabApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('NOW'), findsOneWidget);
+    expect(find.text('Today at a glance'), findsOneWidget);
+    expect(find.text('Long Study Block'), findsNWidgets(2));
+  });
+
+  testWidgets('sets a reminder for all classes at once', (tester) async {
+    setStoredScheduleItems(
+      '[{"id":"one","title":"Biology","room":"Lab 4","instructor":"","dayIndex":1,"startMinute":480,"endMinute":540,"color":4283217777},{"id":"two","title":"History","room":"","instructor":"","dayIndex":3,"startMinute":600,"endMinute":660,"color":4283217777,"reminderMinutesBefore":5}]',
+    );
+
+    await tester.pumpWidget(const TimeTabApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('More options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reminders for all classes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('15 minutes before'));
+    await tester.pumpAndSettle();
+
+    final preferences = await SharedPreferences.getInstance();
+    final saved = preferences.getString('timetab.schedule.items')!;
+    expect(
+      RegExp('"reminderMinutesBefore":15').allMatches(saved),
+      hasLength(2),
     );
   });
 }

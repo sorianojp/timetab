@@ -1,18 +1,22 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants.dart';
 import '../models/schedule_item.dart';
 import '../services/class_reminder_service.dart';
+import '../services/schedule_ocr_service.dart';
+import '../services/timetable_backup.dart';
 import '../utils/schedule_utils.dart';
-import '../utils/time_formatting.dart';
 import '../widgets/overview_column.dart';
 import '../widgets/schedule_editor_sheet.dart';
 import '../widgets/schedule_grid_page.dart';
 import '../widgets/schedule_list_page.dart';
+import 'scan_schedule_page.dart';
 
 class TimetableHomePage extends StatefulWidget {
   const TimetableHomePage({
@@ -20,11 +24,13 @@ class TimetableHomePage extends StatefulWidget {
     required this.studentName,
     required this.darkMode,
     required this.onDarkModeChanged,
+    required this.onStudentNameChanged,
   });
 
   final String studentName;
   final bool darkMode;
   final ValueChanged<bool> onDarkModeChanged;
+  final Future<bool> Function(String name) onStudentNameChanged;
 
   @override
   State<TimetableHomePage> createState() => _TimetableHomePageState();
@@ -36,11 +42,40 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
   late int _selectedDayIndex = _defaultDayIndex();
   int _selectedPageIndex = 0;
   int _localChangeVersion = 0;
+  DateTime _now = DateTime.now();
+  Timer? _clockTimer;
+  bool _itemsLoaded = false;
+  String? _pendingReminderItemId;
+  String? _highlightedItemId;
+  Timer? _highlightTimer;
+  StreamSubscription<String>? _reminderTapSubscription;
 
   @override
   void initState() {
     super.initState();
     _loadStoredItems();
+    _reminderTapSubscription = ClassReminderService.instance.openedItemIds
+        .listen(_openClassFromReminder);
+    ClassReminderService.instance.start().then((itemId) {
+      if (itemId != null) {
+        _openClassFromReminder(itemId);
+      }
+    });
+    // Keep "now", "up next" and past-class states fresh.
+    _clockTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      final now = DateTime.now();
+      if (now.minute != _now.minute && mounted) {
+        setState(() => _now = now);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _clockTimer?.cancel();
+    _highlightTimer?.cancel();
+    _reminderTapSubscription?.cancel();
+    super.dispose();
   }
 
   static int _defaultDayIndex() {
@@ -62,25 +97,59 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
     return items;
   }
 
-  ScheduleItem? get _nextClass {
-    final now = DateTime.now();
-    final nowMinutes = minutes(now.hour, now.minute);
-    for (final item in _todayItems) {
-      if (item.endMinute > nowMinutes) {
-        return item;
-      }
-    }
-    return null;
-  }
-
   int get _weeklyClassCount => _items.length;
 
   int get _weeklyMinutes =>
       _items.fold(0, (total, item) => total + item.durationMinutes);
 
-  Set<String> get _conflictingIds => {};
+  Set<String> get _conflictingIds => conflictingItemIds(_items);
+
+  /// Shows the class whose reminder was tapped: the List tab on its day,
+  /// with the card briefly highlighted.
+  void _openClassFromReminder(String itemId) {
+    if (!mounted) {
+      return;
+    }
+    if (!_itemsLoaded) {
+      _pendingReminderItemId = itemId;
+      return;
+    }
+    final index = _items.indexWhere((item) => item.id == itemId);
+    if (index == -1) {
+      return;
+    }
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _highlightTimer?.cancel();
+    setState(() {
+      _selectedPageIndex = 1;
+      _selectedDayIndex = _items[index].dayIndex;
+      _highlightedItemId = itemId;
+    });
+    _highlightTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted) {
+        setState(() => _highlightedItemId = null);
+      }
+    });
+  }
+
+  void _finishLoading() {
+    _itemsLoaded = true;
+    final pending = _pendingReminderItemId;
+    _pendingReminderItemId = null;
+    if (pending != null) {
+      _openClassFromReminder(pending);
+    }
+  }
 
   Future<void> _loadStoredItems() async {
+    try {
+      await _readStoredItems();
+    } finally {
+      _finishLoading();
+    }
+  }
+
+  Future<void> _readStoredItems() async {
     final changeVersionAtLoadStart = _localChangeVersion;
     final preferences = await SharedPreferences.getInstance();
     await preferences.reload();
@@ -113,6 +182,9 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
           ..clear()
           ..addAll(restoredItems);
       });
+      // Rebuild scheduled reminders quietly (time zone changes, reinstalls,
+      // restored data). Never prompts for permission.
+      unawaited(ClassReminderService.instance.resyncAll(restoredItems));
       if (restoredItems.length != decodedItems.length) {
         await _saveItems();
       }
@@ -147,30 +219,45 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
     );
   }
 
-  Future<void> _openEditor({ScheduleItem? item}) async {
-    final saved = await showModalBottomSheet<ScheduleItem>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) =>
-          ScheduleEditorSheet(initialDayIndex: _selectedDayIndex, item: item),
+  Future<void> _openEditor({
+    ScheduleItem? item,
+    int? dayIndex,
+    int? startMinute,
+  }) async {
+    final result = await showScheduleEditor(
+      context,
+      initialDayIndex: dayIndex ?? _selectedDayIndex,
+      item: item,
+      initialStartMinute: startMinute,
+      otherItems: List.unmodifiable(_items),
     );
 
-    if (saved == null) {
+    if (result == null || !mounted) {
+      return;
+    }
+    if (result.deleted) {
+      if (item != null) {
+        _deleteItem(item);
+      }
       return;
     }
 
+    final savedItems = result.items;
+    if (savedItems.isEmpty) {
+      return;
+    }
     setState(() {
-      final existingIndex = _items.indexWhere(
-        (current) => current.id == saved.id,
-      );
-      if (existingIndex == -1) {
-        _items.add(saved);
-      } else {
-        _items[existingIndex] = saved;
+      for (final saved in savedItems) {
+        final existingIndex = _items.indexWhere(
+          (current) => current.id == saved.id,
+        );
+        if (existingIndex == -1) {
+          _items.add(saved);
+        } else {
+          _items[existingIndex] = saved;
+        }
       }
-      _selectedDayIndex = saved.dayIndex;
+      _selectedDayIndex = savedItems.first.dayIndex;
       _localChangeVersion++;
     });
     final savedLocally = await _saveItems();
@@ -178,30 +265,456 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
       _showSaveError();
       return;
     }
-    if (saved.reminderMinutesBefore > 0 ||
-        (item?.reminderMinutesBefore ?? 0) > 0) {
-      await _syncReminder(saved);
+    await _syncReminders([
+      for (final saved in savedItems)
+        if (saved.reminderMinutesBefore > 0 ||
+            (item?.reminderMinutesBefore ?? 0) > 0)
+          saved,
+    ]);
+    if (item == null && savedItems.length > 1 && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Added ${savedItems.length} classes')),
+      );
     }
   }
 
-  Future<void> _syncReminder(ScheduleItem item) async {
-    final result = await ClassReminderService.instance.syncItem(item);
+  Future<void> _changeName() async {
+    final controller = TextEditingController(text: widget.studentName);
+    final formKey = GlobalKey<FormState>();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        void submit() {
+          if (formKey.currentState!.validate()) {
+            Navigator.of(context).pop(controller.text.trim());
+          }
+        }
+
+        return AlertDialog(
+          title: const Text('Your name'),
+          content: Form(
+            key: formKey,
+            child: TextFormField(
+              controller: controller,
+              autofocus: true,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Name'),
+              validator: (value) => value == null || value.trim().isEmpty
+                  ? 'Please enter your name'
+                  : null,
+              onFieldSubmitted: (_) => submit(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(onPressed: submit, child: const Text('Save')),
+          ],
+        );
+      },
+    );
+    controller.dispose();
+    if (name == null || name == widget.studentName) {
+      return;
+    }
+    final saved = await widget.onStudentNameChanged(name);
+    if (!saved) {
+      _showSaveError();
+    }
+  }
+
+  Future<void> _scanSchedule() async {
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      useSafeArea: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(
+              title: Text(
+                'Scan a schedule',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+              subtitle: Text(
+                'Take or choose a photo of your class schedule or '
+                'registration form.',
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Take a photo'),
+              onTap: () => Navigator.of(context).pop(ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Choose from gallery'),
+              onTap: () => Navigator.of(context).pop(ImageSource.gallery),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) {
+      return;
+    }
+
+    final XFile? image;
+    try {
+      image = await ImagePicker().pickImage(source: source);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not open the camera or photo library.'),
+          ),
+        );
+      }
+      return;
+    }
+    if (image == null || !mounted) {
+      return;
+    }
+
+    final imported = await Navigator.of(context).push<List<ScheduleItem>>(
+      MaterialPageRoute(
+        builder: (context) => ScanSchedulePage(
+          imagePath: image!.path,
+          existingItems: List.unmodifiable(_items),
+        ),
+      ),
+    );
+    if (imported == null || imported.isEmpty || !mounted) {
+      return;
+    }
+
+    setState(() {
+      _items.addAll(imported);
+      _selectedDayIndex = imported.first.dayIndex;
+      _localChangeVersion++;
+    });
+    final savedLocally = await _saveItems();
+    if (!savedLocally) {
+      _showSaveError();
+      return;
+    }
+    await _syncReminders([
+      for (final item in imported)
+        if (item.reminderMinutesBefore > 0) item,
+    ]);
     if (!mounted) {
       return;
     }
-    final message = switch (result) {
-      ReminderSyncResult.permissionDenied =>
-        'Allow notifications in device settings to receive class reminders.',
-      ReminderSyncResult.unsupported =>
-        'Class reminders are not supported on this platform.',
-      ReminderSyncResult.failed => 'Could not schedule this class reminder.',
-      _ => null,
-    };
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          imported.length == 1
+              ? 'Imported 1 class'
+              : 'Imported ${imported.length} classes',
+        ),
+      ),
+    );
+  }
+
+  /// Schedules or cancels reminders for [items] and reports problems with a
+  /// single message. Returns true when everything was scheduled.
+  Future<bool> _syncReminders(List<ScheduleItem> items) async {
+    if (items.isEmpty) {
+      return true;
+    }
+    final results = <ReminderSyncResult>{};
+    for (final item in items) {
+      final result = await ClassReminderService.instance.syncItem(item);
+      results.add(result);
+      if (result == ReminderSyncResult.permissionDenied ||
+          result == ReminderSyncResult.unsupported) {
+        break;
+      }
+    }
+    if (!mounted) {
+      return false;
+    }
+
+    final String? message;
+    if (results.contains(ReminderSyncResult.permissionDenied)) {
+      message =
+          'Allow notifications in device settings to receive class reminders.';
+    } else if (results.contains(ReminderSyncResult.unsupported)) {
+      message = 'Class reminders are not supported on this platform.';
+    } else if (results.contains(ReminderSyncResult.failed)) {
+      message = items.length == 1
+          ? 'Could not schedule this class reminder.'
+          : 'Some class reminders could not be scheduled.';
+    } else {
+      message = null;
+    }
     if (message != null) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(message)));
+      return false;
     }
+
+    if (results.contains(ReminderSyncResult.scheduledInexact)) {
+      await _maybeAskForExactAlarms();
+    }
+    return true;
+  }
+
+  /// Android may delay reminders unless "Alarms & reminders" is allowed.
+  /// Explain why and offer to open the setting, but only ask once.
+  Future<void> _maybeAskForExactAlarms() async {
+    final preferences = await SharedPreferences.getInstance();
+    if (preferences.getBool(exactAlarmPromptedStorageKey) ?? false) {
+      return;
+    }
+    await preferences.setBool(exactAlarmPromptedStorageKey, true);
+    if (!mounted) {
+      return;
+    }
+
+    final allow = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.alarm_on_outlined),
+        title: const Text('Get reminders on time'),
+        content: const Text(
+          'To save battery, Android can deliver class reminders up to an '
+          'hour late. Allow "Alarms & reminders" for TimeTab so they '
+          'arrive exactly when you set them.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Not now'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Allow'),
+          ),
+        ],
+      ),
+    );
+    if (allow != true) {
+      return;
+    }
+    final granted = await ClassReminderService.instance.requestExactAlarms();
+    if (granted) {
+      await ClassReminderService.instance.resyncAll(_items);
+    }
+  }
+
+  Future<void> _backUpTimetable() async {
+    if (_items.isEmpty) {
+      return;
+    }
+    final box = context.findRenderObject() as RenderBox?;
+    try {
+      await shareBackup(
+        _items,
+        sharePositionOrigin: box == null
+            ? null
+            : box.localToGlobal(Offset.zero) & box.size,
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not create the backup file.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _restoreTimetable() async {
+    final String? text;
+    try {
+      text = await pickBackupText();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open that file.')),
+        );
+      }
+      return;
+    }
+    if (text == null || !mounted) {
+      return;
+    }
+
+    final List<ScheduleItem> restored;
+    try {
+      restored = decodeBackup(text);
+    } on FormatException catch (error) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.message)));
+      return;
+    }
+    if (restored.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('That backup has no classes in it.')),
+      );
+      return;
+    }
+
+    final count = restored.length == 1
+        ? '1 class'
+        : '${restored.length} classes';
+    final mode = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.restore_outlined),
+        title: Text('Restore $count?'),
+        content: Text(
+          _items.isEmpty
+              ? 'The classes from this backup will be added to your timetable.'
+              : 'Replace your current ${_items.length} classes with the '
+                    'backup, or add the backup to what you have.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          if (_items.isNotEmpty)
+            OutlinedButton(
+              onPressed: () => Navigator.of(context).pop('add'),
+              child: const Text('Add'),
+            ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop('replace'),
+            child: Text(_items.isEmpty ? 'Restore' : 'Replace'),
+          ),
+        ],
+      ),
+    );
+    if (mode == null || !mounted) {
+      return;
+    }
+
+    final previous = List<ScheduleItem>.of(_items);
+    final List<ScheduleItem> next;
+    if (mode == 'replace') {
+      next = restored;
+    } else {
+      bool isSameClass(ScheduleItem a, ScheduleItem b) =>
+          a.id == b.id ||
+          (a.dayIndex == b.dayIndex &&
+              a.startMinute == b.startMinute &&
+              a.endMinute == b.endMinute &&
+              a.title.toLowerCase() == b.title.toLowerCase());
+      next = [
+        ...previous,
+        for (final item in restored)
+          if (!previous.any((existing) => isSameClass(existing, item))) item,
+      ];
+    }
+    final added = next.length - (mode == 'replace' ? 0 : previous.length);
+
+    await _replaceAllItems(next);
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          mode == 'replace'
+              ? 'Restored $count'
+              : added == 0
+              ? 'Everything in the backup is already in your timetable'
+              : 'Added ${added == 1 ? '1 class' : '$added classes'} from backup',
+        ),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () => _replaceAllItems(previous),
+        ),
+      ),
+    );
+  }
+
+  /// Swaps the whole timetable, saves it, and rebuilds every reminder.
+  Future<void> _replaceAllItems(List<ScheduleItem> items) async {
+    setState(() {
+      _items
+        ..clear()
+        ..addAll(items);
+      _localChangeVersion++;
+    });
+    if (!await _saveItems()) {
+      _showSaveError();
+      return;
+    }
+    await ClassReminderService.instance.cancelAll();
+    await _syncReminders([
+      for (final item in items)
+        if (item.reminderMinutesBefore > 0) item,
+    ]);
+  }
+
+  Future<void> _setReminderForAllClasses() async {
+    if (_items.isEmpty) {
+      return;
+    }
+    final current = _items.first.reminderMinutesBefore;
+    final allSame = _items.every(
+      (item) => item.reminderMinutesBefore == current,
+    );
+    final choice = await showDialog<int>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Reminders for all classes'),
+        children: [
+          for (final minutesBefore in reminderMinuteOptions)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(context).pop(minutesBefore),
+              child: Row(
+                children: [
+                  Expanded(child: Text(reminderOptionLabel(minutesBefore))),
+                  if (allSame && minutesBefore == current)
+                    const Icon(Icons.check, size: 20),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    if (choice == null || !mounted) {
+      return;
+    }
+
+    final previous = List<ScheduleItem>.of(_items);
+    setState(() {
+      for (var i = 0; i < _items.length; i++) {
+        _items[i] = _items[i].copyWith(reminderMinutesBefore: choice);
+      }
+      _localChangeVersion++;
+    });
+    if (!await _saveItems()) {
+      _showSaveError();
+      return;
+    }
+    final updated = [
+      for (var i = 0; i < _items.length; i++)
+        if (_items[i].reminderMinutesBefore > 0 ||
+            previous[i].reminderMinutesBefore > 0)
+          _items[i],
+    ];
+    final ok = await _syncReminders(updated);
+    if (!ok || !mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          choice == 0
+              ? 'Reminders turned off for all classes'
+              : 'Reminders set to ${reminderOptionLabel(choice)} for all classes',
+        ),
+      ),
+    );
   }
 
   void _deleteItem(ScheduleItem item) {
@@ -220,7 +733,7 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('${item.title} removed'),
+        content: Text('${item.title} deleted'),
         action: SnackBarAction(
           label: 'Undo',
           onPressed: () {
@@ -234,7 +747,7 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
               }
             });
             if (item.reminderMinutesBefore > 0) {
-              _syncReminder(item);
+              _syncReminders([item]);
             }
           },
         ),
@@ -259,11 +772,17 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
             ),
             child: OverviewColumn(
               studentName: widget.studentName,
+              allItems: _items,
               todayItems: _todayItems,
-              nextClass: _nextClass,
               conflictingIds: _conflictingIds,
               weeklyClassCount: _weeklyClassCount,
               weeklyMinutes: _weeklyMinutes,
+              now: _now,
+              onAddClass: () => _openEditor(dayIndex: _todayIndex),
+              onOpenItem: (item) => _openEditor(item: item),
+              onScanSchedule: ScheduleOcrService.isSupported
+                  ? _scanSchedule
+                  : null,
             ),
           ),
         ),
@@ -276,6 +795,8 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
       pagePadding: pagePadding,
       selectedDayIndex: _selectedDayIndex,
       items: _selectedDayItems,
+      allItems: _items,
+      highlightedItemId: _highlightedItemId,
       conflictingIds: _conflictingIds,
       onDaySelected: (day) => setState(() => _selectedDayIndex = day),
       onAddClass: () => _openEditor(),
@@ -290,6 +811,8 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
       items: _items,
       conflictingIds: _conflictingIds,
       onAddClass: () => _openEditor(),
+      onAddClassAt: (dayIndex, startMinute) =>
+          _openEditor(dayIndex: dayIndex, startMinute: startMinute),
       onEdit: (item) => _openEditor(item: item),
       onDelete: _deleteItem,
     );
@@ -302,6 +825,12 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
       appBar: AppBar(
         title: const Text(appTitle),
         actions: [
+          if (ScheduleOcrService.isSupported)
+            IconButton(
+              onPressed: _scanSchedule,
+              tooltip: 'Scan schedule',
+              icon: const Icon(Icons.document_scanner_outlined),
+            ),
           IconButton(
             onPressed: () => widget.onDarkModeChanged(!widget.darkMode),
             tooltip: widget.darkMode ? 'Use light mode' : 'Use dark mode',
@@ -311,7 +840,54 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
                   : Icons.dark_mode_outlined,
             ),
           ),
-          const SizedBox(width: 8),
+          PopupMenuButton<String>(
+            tooltip: 'More options',
+            onSelected: (value) {
+              if (value == 'name') {
+                _changeName();
+              } else if (value == 'reminders') {
+                _setReminderForAllClasses();
+              } else if (value == 'backup') {
+                _backUpTimetable();
+              } else if (value == 'restore') {
+                _restoreTimetable();
+              }
+            },
+            itemBuilder: (context) => [
+              PopupMenuItem(
+                value: 'reminders',
+                enabled: _items.isNotEmpty,
+                child: const ListTile(
+                  leading: Icon(Icons.notifications_outlined),
+                  title: Text('Reminders for all classes'),
+                ),
+              ),
+              PopupMenuItem(
+                value: 'backup',
+                enabled: _items.isNotEmpty,
+                child: const ListTile(
+                  leading: Icon(Icons.ios_share_outlined),
+                  title: Text('Back up timetable'),
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'restore',
+                child: ListTile(
+                  leading: Icon(Icons.restore_outlined),
+                  title: Text('Restore from backup'),
+                ),
+              ),
+              const PopupMenuDivider(),
+              const PopupMenuItem(
+                value: 'name',
+                child: ListTile(
+                  leading: Icon(Icons.badge_outlined),
+                  title: Text('Change name'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(width: 4),
         ],
       ),
       bottomNavigationBar: _TimetabBottomNavigationBar(
@@ -325,20 +901,33 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final wide = constraints.maxWidth >= wideLayoutBreakpoint;
+            // The body extends behind the floating navigation bar, so leave
+            // room for it to keep the last item reachable.
+            final navigationInset = MediaQuery.paddingOf(context).bottom;
             final pagePadding = EdgeInsets.fromLTRB(
               wide ? desktopPageHorizontalPadding : mobilePageHorizontalPadding,
               pageTopPadding,
               wide ? desktopPageHorizontalPadding : mobilePageHorizontalPadding,
-              pageBottomPadding,
+              pageBottomPadding + navigationInset,
             );
 
+            final Widget page;
             if (_selectedPageIndex == 0) {
-              return _buildDashboardPage(pagePadding, wide);
+              page = _buildDashboardPage(pagePadding, wide);
+            } else if (_selectedPageIndex == 1) {
+              page = _buildListPage(pagePadding);
+            } else {
+              page = _buildGridPage(pagePadding);
             }
-            if (_selectedPageIndex == 1) {
-              return _buildListPage(pagePadding);
-            }
-            return _buildGridPage(pagePadding);
+            return AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
+              switchInCurve: Curves.easeOut,
+              switchOutCurve: Curves.easeIn,
+              child: KeyedSubtree(
+                key: ValueKey(_selectedPageIndex),
+                child: page,
+              ),
+            );
           },
         ),
       ),
@@ -385,9 +974,7 @@ class _TimetabBottomNavigationBar extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520),
           child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(24),
-            ),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(24)),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(24),
               child: BackdropFilter(

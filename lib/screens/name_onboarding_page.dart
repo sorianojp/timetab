@@ -59,15 +59,18 @@ class _NameOnboardingPageState extends State<NameOnboardingPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      appTitle,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        color: colors.onSurface,
-                        fontWeight: FontWeight.w800,
+                    Center(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(24),
+                        child: Image.asset(
+                          'assets/logo/logo.png',
+                          width: 96,
+                          height: 96,
+                          semanticLabel: appTitle,
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 40),
+                    const SizedBox(height: 32),
                     Text(
                       'What should we call you?',
                       textAlign: TextAlign.center,
@@ -78,7 +81,8 @@ class _NameOnboardingPageState extends State<NameOnboardingPage> {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      'Enter your name to personalize your timetable.',
+                      'Your classes, rooms, and reminders in one place. '
+                      'Enter your name to get started.',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyLarge?.copyWith(
                         color: colors.onSurface.withValues(alpha: 0.72),

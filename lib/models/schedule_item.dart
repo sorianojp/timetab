@@ -44,6 +44,21 @@ class ScheduleItem {
     );
   }
 
+  ScheduleItem copyWith({int? reminderMinutesBefore}) {
+    return ScheduleItem(
+      id: id,
+      title: title,
+      room: room,
+      instructor: instructor,
+      dayIndex: dayIndex,
+      startMinute: startMinute,
+      endMinute: endMinute,
+      color: color,
+      reminderMinutesBefore:
+          reminderMinutesBefore ?? this.reminderMinutesBefore,
+    );
+  }
+
   int get durationMinutes => endMinute - startMinute;
 
   String get timeRange =>

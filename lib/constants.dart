@@ -27,6 +27,7 @@ const pageBottomPadding = 24.0;
 const scheduleStorageKey = 'timetab.schedule.items';
 const darkModeStorageKey = 'timetab.settings.darkMode';
 const studentNameStorageKey = 'timetab.profile.studentName';
+const exactAlarmPromptedStorageKey = 'timetab.settings.exactAlarmPrompted';
 const removedDemoScheduleIds = {
   'math-mon',
   'science-mon',
@@ -48,6 +49,20 @@ const weekdayNames = [
   'Sunday',
 ];
 const weekdayShortNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const monthShortNames = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
 
 const gridTimeColumnWidth = 70.0;
 const gridDayColumnWidth = 150.0;
@@ -82,3 +97,13 @@ const classColorNames = <String>[
   'Pink',
 ];
 const reminderMinuteOptions = <int>[0, 5, 10, 15, 30, 60];
+
+String reminderOptionLabel(int minutesBefore) {
+  if (minutesBefore == 0) {
+    return 'Off';
+  }
+  if (minutesBefore == 60) {
+    return '1 hour before';
+  }
+  return '$minutesBefore minutes before';
+}

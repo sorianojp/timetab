@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The reminder icon is looked up by name from Dart, so the resource
+     shrinker cannot see it is used. Keep it, or release builds silently fail
+     to show class reminders. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_notification" />
