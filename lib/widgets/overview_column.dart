@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../constants.dart';
 import '../models/schedule_item.dart';
+import '../models/term_settings.dart';
 import '../utils/schedule_utils.dart';
 import '../utils/time_formatting.dart';
 import 'info_pill.dart';
@@ -11,6 +12,7 @@ class OverviewColumn extends StatelessWidget {
     super.key,
     required this.studentName,
     required this.allItems,
+    this.term = TermSettings.empty,
     required this.todayItems,
     required this.conflictingIds,
     required this.weeklyClassCount,
@@ -23,6 +25,7 @@ class OverviewColumn extends StatelessWidget {
 
   final String studentName;
   final List<ScheduleItem> allItems;
+  final TermSettings term;
   final List<ScheduleItem> todayItems;
   final Set<String> conflictingIds;
   final int weeklyClassCount;
@@ -36,7 +39,7 @@ class OverviewColumn extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final upcoming = nextUpcomingClass(allItems, now: now);
+    final upcoming = nextUpcomingClass(allItems, now: now, term: term);
     final todayMinutes = todayItems.fold<int>(
       0,
       (total, item) => total + item.durationMinutes,
@@ -128,6 +131,16 @@ class OverviewColumn extends StatelessWidget {
     if (allItems.isEmpty) {
       return "Let's set up your weekly timetable.";
     }
+    if (term.isHoliday(now)) {
+      return 'Holiday today. No classes.';
+    }
+    final start = term.startDate;
+    if (start != null && term.isBeforeTerm(now)) {
+      return 'Term starts ${_shortDate(start)}.';
+    }
+    if (term.isAfterTerm(now)) {
+      return 'The term has ended. Update it in Term & holidays.';
+    }
     if (todayItems.isEmpty) {
       return 'No classes today. Enjoy the free time.';
     }
@@ -151,6 +164,10 @@ class OverviewColumn extends StatelessWidget {
     }
     return 'Good evening';
   }
+
+  static String _shortDate(DateTime date) =>
+      '${weekdayShortNames[date.weekday - 1]}, '
+      '${monthShortNames[date.month - 1]} ${date.day}';
 
   static String _dateLabel(DateTime now) =>
       '${weekdayNames[now.weekday - 1]}, '
@@ -260,10 +277,12 @@ class _UpNextCard extends StatelessWidget {
     } else if (upcoming.daysAhead == 1) {
       badge = 'TOMORROW';
       status = 'Tomorrow at ${formatMinute(item.startMinute)}';
-    } else if (upcoming.daysAhead == 7) {
-      badge = 'NEXT WEEK';
+    } else if (upcoming.daysAhead >= 7) {
+      final date = upcoming.date;
+      badge = '${monthShortNames[date.month - 1]} ${date.day}'.toUpperCase();
       status =
-          'Next ${weekdayNames[item.dayIndex]} at '
+          '${weekdayNames[item.dayIndex]}, '
+          '${monthShortNames[date.month - 1]} ${date.day} at '
           '${formatMinute(item.startMinute)}';
     } else {
       badge = weekdayNames[item.dayIndex].toUpperCase();

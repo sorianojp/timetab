@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../constants.dart';
 import '../models/schedule_item.dart';
+import '../models/term_settings.dart';
 import '../models/time_range.dart';
 import '../utils/schedule_utils.dart';
 import '../utils/time_formatting.dart';
@@ -12,6 +13,7 @@ class ScheduleGridPage extends StatefulWidget {
     super.key,
     required this.pagePadding,
     required this.items,
+    this.term = TermSettings.empty,
     required this.conflictingIds,
     required this.onAddClass,
     required this.onAddClassAt,
@@ -21,6 +23,7 @@ class ScheduleGridPage extends StatefulWidget {
 
   final EdgeInsets pagePadding;
   final List<ScheduleItem> items;
+  final TermSettings term;
   final Set<String> conflictingIds;
   final VoidCallback onAddClass;
   final void Function(int dayIndex, int startMinute) onAddClassAt;
@@ -128,6 +131,7 @@ class _ScheduleGridPageState extends State<ScheduleGridPage> {
             children: [
               _WeeklyGridTimetable(
                 items: items,
+                term: widget.term,
                 startHour: range.startHour,
                 endHour: range.endHour,
                 conflictingIds: widget.conflictingIds,
@@ -146,6 +150,7 @@ class _ScheduleGridPageState extends State<ScheduleGridPage> {
 class _WeeklyGridTimetable extends StatefulWidget {
   const _WeeklyGridTimetable({
     required this.items,
+    this.term = TermSettings.empty,
     required this.startHour,
     required this.endHour,
     required this.conflictingIds,
@@ -155,6 +160,7 @@ class _WeeklyGridTimetable extends StatefulWidget {
   });
 
   final List<ScheduleItem> items;
+  final TermSettings term;
   final int startHour;
   final int endHour;
   final Set<String> conflictingIds;
@@ -418,7 +424,9 @@ class _WeeklyGridTimetableState extends State<_WeeklyGridTimetable> {
                                           .clamp(42, double.infinity),
                                   child: _GridClassBlock(
                                     item: item,
-                                    isPast: isSchedulePast(item, now: now),
+                                    isPast:
+                                        occursOn(item, now, widget.term) &&
+                                        isSchedulePast(item, now: now),
                                     overlapSegments: overlapSegmentsForItem(
                                       item,
                                       widget.items,

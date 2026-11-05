@@ -8,7 +8,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants.dart';
 import '../models/schedule_item.dart';
+import '../models/term_settings.dart';
 import '../services/class_reminder_service.dart';
+import '../services/home_widget_service.dart';
 import '../services/schedule_ocr_service.dart';
 import '../services/timetable_backup.dart';
 import '../utils/schedule_utils.dart';
@@ -17,6 +19,8 @@ import '../widgets/schedule_editor_sheet.dart';
 import '../widgets/schedule_grid_page.dart';
 import '../widgets/schedule_list_page.dart';
 import 'scan_schedule_page.dart';
+import 'share_timetable_page.dart';
+import 'term_settings_page.dart';
 
 class TimetableHomePage extends StatefulWidget {
   const TimetableHomePage({
@@ -38,6 +42,7 @@ class TimetableHomePage extends StatefulWidget {
 
 class _TimetableHomePageState extends State<TimetableHomePage> {
   final List<ScheduleItem> _items = [];
+  TermSettings _term = TermSettings.empty;
 
   late int _selectedDayIndex = _defaultDayIndex();
   int _selectedPageIndex = 0;
@@ -49,11 +54,17 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
   String? _highlightedItemId;
   Timer? _highlightTimer;
   StreamSubscription<String>? _reminderTapSubscription;
+  bool _canPinWidget = false;
 
   @override
   void initState() {
     super.initState();
     _loadStoredItems();
+    NextClassWidgetService.canPin().then((canPin) {
+      if (mounted && canPin) {
+        setState(() => _canPinWidget = true);
+      }
+    });
     _reminderTapSubscription = ClassReminderService.instance.openedItemIds
         .listen(_openClassFromReminder);
     ClassReminderService.instance.start().then((itemId) {
@@ -91,8 +102,10 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
 
   int get _todayIndex => _defaultDayIndex();
 
+  /// Classes actually happening today (skips holidays, days outside the
+  /// term, and the other week of alternating classes).
   List<ScheduleItem> get _todayItems {
-    final items = _items.where((item) => item.dayIndex == _todayIndex).toList()
+    final items = _items.where((item) => occursOn(item, _now, _term)).toList()
       ..sort((a, b) => a.startMinute.compareTo(b.startMinute));
     return items;
   }
@@ -154,9 +167,21 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
     final preferences = await SharedPreferences.getInstance();
     await preferences.reload();
     final storedItems = preferences.getString(scheduleStorageKey);
+    final storedTerm = preferences.getString(termStorageKey);
 
     if (!mounted) {
       return;
+    }
+
+    if (storedTerm != null) {
+      try {
+        final term = TermSettings.fromJson(
+          jsonDecode(storedTerm) as Map<String, dynamic>,
+        );
+        setState(() => _term = term);
+      } catch (_) {
+        // Ignore damaged term settings; classes still work without them.
+      }
     }
 
     if (storedItems == null) {
@@ -184,7 +209,10 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
       });
       // Rebuild scheduled reminders quietly (time zone changes, reinstalls,
       // restored data). Never prompts for permission.
-      unawaited(ClassReminderService.instance.resyncAll(restoredItems));
+      unawaited(
+        ClassReminderService.instance.syncAll(restoredItems, term: _term),
+      );
+      unawaited(NextClassWidgetService.update(restoredItems, term: _term));
       if (restoredItems.length != decodedItems.length) {
         await _saveItems();
       }
@@ -202,6 +230,15 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
         _items.map((item) => item.toJson()).toList(),
       );
       return preferences.setString(scheduleStorageKey, encodedItems);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> _saveTerm() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      return preferences.setString(termStorageKey, jsonEncode(_term.toJson()));
     } catch (_) {
       return false;
     }
@@ -265,12 +302,9 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
       _showSaveError();
       return;
     }
-    await _syncReminders([
-      for (final saved in savedItems)
-        if (saved.reminderMinutesBefore > 0 ||
-            (item?.reminderMinutesBefore ?? 0) > 0)
-          saved,
-    ]);
+    await _syncAllReminders(
+      prompt: savedItems.any((saved) => saved.reminderMinutesBefore > 0),
+    );
     if (item == null && savedItems.length > 1 && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Added ${savedItems.length} classes')),
@@ -401,10 +435,9 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
       _showSaveError();
       return;
     }
-    await _syncReminders([
-      for (final item in imported)
-        if (item.reminderMinutesBefore > 0) item,
-    ]);
+    await _syncAllReminders(
+      prompt: imported.any((item) => item.reminderMinutesBefore > 0),
+    );
     if (!mounted) {
       return;
     }
@@ -419,46 +452,38 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
     );
   }
 
-  /// Schedules or cancels reminders for [items] and reports problems with a
-  /// single message. Returns true when everything was scheduled.
-  Future<bool> _syncReminders(List<ScheduleItem> items) async {
-    if (items.isEmpty) {
-      return true;
-    }
-    final results = <ReminderSyncResult>{};
-    for (final item in items) {
-      final result = await ClassReminderService.instance.syncItem(item);
-      results.add(result);
-      if (result == ReminderSyncResult.permissionDenied ||
-          result == ReminderSyncResult.unsupported) {
-        break;
-      }
-    }
-    if (!mounted) {
-      return false;
+  /// Rebuilds every reminder from the timetable and reports problems with a
+  /// single message. Set [prompt] when the user just turned a reminder on, so
+  /// notification permission is requested; otherwise this never prompts.
+  /// Returns true when nothing went wrong.
+  Future<bool> _syncAllReminders({bool prompt = false}) async {
+    // Every timetable change comes through here, so keep the home screen
+    // widget in step too.
+    unawaited(NextClassWidgetService.update(List.of(_items), term: _term));
+    final result = await ClassReminderService.instance.syncAll(
+      List.of(_items),
+      term: _term,
+      requestPermission: prompt,
+    );
+    if (!mounted || !prompt) {
+      return result != ReminderSyncResult.failed;
     }
 
-    final String? message;
-    if (results.contains(ReminderSyncResult.permissionDenied)) {
-      message =
-          'Allow notifications in device settings to receive class reminders.';
-    } else if (results.contains(ReminderSyncResult.unsupported)) {
-      message = 'Class reminders are not supported on this platform.';
-    } else if (results.contains(ReminderSyncResult.failed)) {
-      message = items.length == 1
-          ? 'Could not schedule this class reminder.'
-          : 'Some class reminders could not be scheduled.';
-    } else {
-      message = null;
-    }
+    final message = switch (result) {
+      ReminderSyncResult.permissionDenied =>
+        'Allow notifications in device settings to receive class reminders.',
+      ReminderSyncResult.unsupported =>
+        'Class reminders are not supported on this platform.',
+      ReminderSyncResult.failed => 'Could not schedule class reminders.',
+      _ => null,
+    };
     if (message != null) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(message)));
       return false;
     }
-
-    if (results.contains(ReminderSyncResult.scheduledInexact)) {
+    if (result == ReminderSyncResult.scheduledInexact) {
       await _maybeAskForExactAlarms();
     }
     return true;
@@ -503,7 +528,7 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
     }
     final granted = await ClassReminderService.instance.requestExactAlarms();
     if (granted) {
-      await ClassReminderService.instance.resyncAll(_items);
+      await _syncAllReminders();
     }
   }
 
@@ -515,6 +540,7 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
     try {
       await shareBackup(
         _items,
+        term: _term,
         sharePositionOrigin: box == null
             ? null
             : box.localToGlobal(Offset.zero) & box.size,
@@ -545,8 +571,11 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
     }
 
     final List<ScheduleItem> restored;
+    final TermSettings? restoredTerm;
     try {
-      restored = decodeBackup(text);
+      final contents = decodeBackup(text);
+      restored = contents.items;
+      restoredTerm = contents.term;
     } on FormatException catch (error) {
       ScaffoldMessenger.of(
         context,
@@ -596,6 +625,13 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
     }
 
     final previous = List<ScheduleItem>.of(_items);
+    final previousTerm = _term;
+    // Take the backup's term dates when replacing, or when none are set yet.
+    final backupTerm = restoredTerm;
+    if (backupTerm != null && (mode == 'replace' || _term.isEmpty)) {
+      setState(() => _term = backupTerm);
+      await _saveTerm();
+    }
     final List<ScheduleItem> next;
     if (mode == 'replace') {
       next = restored;
@@ -629,7 +665,13 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
         ),
         action: SnackBarAction(
           label: 'Undo',
-          onPressed: () => _replaceAllItems(previous),
+          onPressed: () async {
+            if (_term != previousTerm) {
+              setState(() => _term = previousTerm);
+              await _saveTerm();
+            }
+            await _replaceAllItems(previous);
+          },
         ),
       ),
     );
@@ -647,11 +689,40 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
       _showSaveError();
       return;
     }
-    await ClassReminderService.instance.cancelAll();
-    await _syncReminders([
-      for (final item in items)
-        if (item.reminderMinutesBefore > 0) item,
-    ]);
+    await _syncAllReminders(
+      prompt: items.any((item) => item.reminderMinutesBefore > 0),
+    );
+  }
+
+  Future<void> _editTerm() async {
+    final updated = await Navigator.of(context).push<TermSettings>(
+      MaterialPageRoute(builder: (context) => TermSettingsPage(initial: _term)),
+    );
+    if (updated == null || !mounted) {
+      return;
+    }
+    setState(() => _term = updated);
+    if (!await _saveTerm()) {
+      _showSaveError();
+      return;
+    }
+    await _syncAllReminders();
+    if (mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Term settings saved')));
+    }
+  }
+
+  void _shareAsImage() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => ShareTimetablePage(
+          items: List.unmodifiable(_items),
+          studentName: widget.studentName,
+        ),
+      ),
+    );
   }
 
   Future<void> _setReminderForAllClasses() async {
@@ -685,7 +756,6 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
       return;
     }
 
-    final previous = List<ScheduleItem>.of(_items);
     setState(() {
       for (var i = 0; i < _items.length; i++) {
         _items[i] = _items[i].copyWith(reminderMinutesBefore: choice);
@@ -696,13 +766,7 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
       _showSaveError();
       return;
     }
-    final updated = [
-      for (var i = 0; i < _items.length; i++)
-        if (_items[i].reminderMinutesBefore > 0 ||
-            previous[i].reminderMinutesBefore > 0)
-          _items[i],
-    ];
-    final ok = await _syncReminders(updated);
+    final ok = await _syncAllReminders(prompt: choice > 0);
     if (!ok || !mounted) {
       return;
     }
@@ -727,9 +791,7 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
         _showSaveError();
       }
     });
-    if (item.reminderMinutesBefore > 0) {
-      ClassReminderService.instance.cancelItem(item.id);
-    }
+    _syncAllReminders();
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -746,9 +808,7 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
                 _showSaveError();
               }
             });
-            if (item.reminderMinutesBefore > 0) {
-              _syncReminders([item]);
-            }
+            _syncAllReminders();
           },
         ),
       ),
@@ -773,6 +833,7 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
             child: OverviewColumn(
               studentName: widget.studentName,
               allItems: _items,
+              term: _term,
               todayItems: _todayItems,
               conflictingIds: _conflictingIds,
               weeklyClassCount: _weeklyClassCount,
@@ -796,6 +857,7 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
       selectedDayIndex: _selectedDayIndex,
       items: _selectedDayItems,
       allItems: _items,
+      term: _term,
       highlightedItemId: _highlightedItemId,
       conflictingIds: _conflictingIds,
       onDaySelected: (day) => setState(() => _selectedDayIndex = day),
@@ -809,6 +871,7 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
     return ScheduleGridPage(
       pagePadding: pagePadding,
       items: _items,
+      term: _term,
       conflictingIds: _conflictingIds,
       onAddClass: () => _openEditor(),
       onAddClassAt: (dayIndex, startMinute) =>
@@ -847,6 +910,12 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
                 _changeName();
               } else if (value == 'reminders') {
                 _setReminderForAllClasses();
+              } else if (value == 'term') {
+                _editTerm();
+              } else if (value == 'widget') {
+                NextClassWidgetService.pin();
+              } else if (value == 'image') {
+                _shareAsImage();
               } else if (value == 'backup') {
                 _backUpTimetable();
               } else if (value == 'restore') {
@@ -862,6 +931,30 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
                   title: Text('Reminders for all classes'),
                 ),
               ),
+              const PopupMenuItem(
+                value: 'term',
+                child: ListTile(
+                  leading: Icon(Icons.date_range_outlined),
+                  title: Text('Term & holidays'),
+                ),
+              ),
+              if (_canPinWidget)
+                const PopupMenuItem(
+                  value: 'widget',
+                  child: ListTile(
+                    leading: Icon(Icons.widgets_outlined),
+                    title: Text('Add home screen widget'),
+                  ),
+                ),
+              PopupMenuItem(
+                value: 'image',
+                enabled: _items.isNotEmpty,
+                child: const ListTile(
+                  leading: Icon(Icons.image_outlined),
+                  title: Text('Share as image'),
+                ),
+              ),
+              const PopupMenuDivider(),
               PopupMenuItem(
                 value: 'backup',
                 enabled: _items.isNotEmpty,

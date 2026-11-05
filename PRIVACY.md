@@ -15,7 +15,8 @@ TimeTab is a class timetable app. This policy explains what information the app 
 TimeTab saves the following **only on your device**:
 
 - The name you enter when you first open the app
-- Your classes: subject, room, teacher, day, time, colour, and reminder setting
+- Your classes: subject, room, teacher, day, time, colour, reminder setting, and whether the class meets every week or alternate weeks
+- Your term dates and holidays, if you add them
 - Your settings, such as dark mode
 
 TimeTab does not send this information to us or to anyone else. Uninstalling the app deletes it.
@@ -29,6 +30,10 @@ Text recognition is provided by Google ML Kit, which runs on your device. Google
 ## Notifications and alarms
 
 If you turn on class reminders, TimeTab asks for permission to send notifications. On Android it may also ask for **Alarms & reminders** permission so reminders arrive on time. Reminders are scheduled on your device and are not sent through any server.
+
+## Home screen widget
+
+The optional Android home screen widget shows your current or next class. Its data is stored on your device and read only by the widget.
 
 ## Backups
 

@@ -80,6 +80,10 @@ void main() {
           .selected,
       isTrue,
     );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('subject-color-Purple')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('subject-color-Purple')));
     await tester.pump();
     expect(
@@ -106,6 +110,9 @@ void main() {
     await tester.enterText(find.byType(TextFormField).at(0), 'Design Lab');
     await tester.enterText(find.byType(TextFormField).at(1), 'Room 8');
     await tester.enterText(find.byType(TextFormField).at(2), 'Prof. Santos');
+    // Dismiss the keyboard so the sheet can scroll to the button.
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
     await tester.ensureVisible(find.text('Add').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Add').last);

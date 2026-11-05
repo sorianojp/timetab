@@ -27,6 +27,7 @@ const pageBottomPadding = 24.0;
 const scheduleStorageKey = 'timetab.schedule.items';
 const darkModeStorageKey = 'timetab.settings.darkMode';
 const studentNameStorageKey = 'timetab.profile.studentName';
+const termStorageKey = 'timetab.term';
 const exactAlarmPromptedStorageKey = 'timetab.settings.exactAlarmPrompted';
 const removedDemoScheduleIds = {
   'math-mon',

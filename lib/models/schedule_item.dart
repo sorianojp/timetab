@@ -3,6 +3,18 @@ import 'package:flutter/material.dart';
 import '../constants.dart';
 import '../utils/time_formatting.dart';
 
+/// How often a class meets. Week A and Week B alternate, counted from the
+/// term start date (Week A is the first week of term).
+enum WeekPattern {
+  everyWeek('Every week'),
+  weekA('Week A'),
+  weekB('Week B');
+
+  const WeekPattern(this.label);
+
+  final String label;
+}
+
 class ScheduleItem {
   const ScheduleItem({
     required this.id,
@@ -14,6 +26,7 @@ class ScheduleItem {
     required this.endMinute,
     required this.color,
     this.reminderMinutesBefore = 0,
+    this.weekPattern = WeekPattern.everyWeek,
   });
 
   final String id;
@@ -25,6 +38,7 @@ class ScheduleItem {
   final int endMinute;
   final Color color;
   final int reminderMinutesBefore;
+  final WeekPattern weekPattern;
 
   factory ScheduleItem.fromJson(Map<String, dynamic> json) {
     return ScheduleItem(
@@ -41,10 +55,18 @@ class ScheduleItem {
       reminderMinutesBefore: json['reminderMinutesBefore'] is num
           ? (json['reminderMinutesBefore'] as num).toInt()
           : 0,
+      weekPattern: switch (json['weekPattern']) {
+        1 => WeekPattern.weekA,
+        2 => WeekPattern.weekB,
+        _ => WeekPattern.everyWeek,
+      },
     );
   }
 
-  ScheduleItem copyWith({int? reminderMinutesBefore}) {
+  ScheduleItem copyWith({
+    int? reminderMinutesBefore,
+    WeekPattern? weekPattern,
+  }) {
     return ScheduleItem(
       id: id,
       title: title,
@@ -56,6 +78,7 @@ class ScheduleItem {
       color: color,
       reminderMinutesBefore:
           reminderMinutesBefore ?? this.reminderMinutesBefore,
+      weekPattern: weekPattern ?? this.weekPattern,
     );
   }
 
@@ -97,6 +120,7 @@ class ScheduleItem {
       'endMinute': endMinute,
       'color': color.toARGB32(),
       'reminderMinutesBefore': reminderMinutesBefore,
+      'weekPattern': weekPattern.index,
     };
   }
 }

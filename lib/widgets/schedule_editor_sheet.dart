@@ -70,6 +70,7 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
   late int _endMinute;
   late Color _color;
   late int _reminderMinutesBefore;
+  late WeekPattern _weekPattern;
   String? _daysError;
 
   bool get _isEditing => widget.item != null;
@@ -87,6 +88,7 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
           startMinute: _startMinute,
           endMinute: _endMinute,
           ignoreId: widget.item?.id,
+          weekPattern: _weekPattern,
         ),
     ];
   }
@@ -110,6 +112,7 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
             .toInt();
     _color = item?.color ?? defaultClassColor;
     _reminderMinutesBefore = item?.reminderMinutesBefore ?? 0;
+    _weekPattern = item?.weekPattern ?? WeekPattern.everyWeek;
   }
 
   @override
@@ -186,6 +189,7 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
           endMinute: _endMinute,
           color: _color,
           reminderMinutesBefore: _reminderMinutesBefore,
+          weekPattern: _weekPattern,
         ),
     ];
 
@@ -369,6 +373,31 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
                   const SizedBox(height: 10),
                   _ClashWarning(clashes: _clashes),
                 ],
+                const SizedBox(height: 18),
+                const _SectionLabel(
+                  'Repeats',
+                  helper: 'Week A/B alternate from the term start',
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<WeekPattern>(
+                    showSelectedIcon: false,
+                    segments: [
+                      for (final pattern in WeekPattern.values)
+                        ButtonSegment(
+                          value: pattern,
+                          label: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(pattern.label),
+                          ),
+                        ),
+                    ],
+                    selected: {_weekPattern},
+                    onSelectionChanged: (selection) =>
+                        setState(() => _weekPattern = selection.first),
+                  ),
+                ),
                 const SizedBox(height: 18),
                 const _SectionLabel('Subject color'),
                 const SizedBox(height: 10),

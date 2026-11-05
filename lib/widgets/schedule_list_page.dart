@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../constants.dart';
 import '../models/schedule_item.dart';
+import '../models/term_settings.dart';
 import '../utils/schedule_utils.dart';
 import '../utils/time_formatting.dart';
 import 'info_pill.dart';
@@ -15,6 +16,7 @@ class ScheduleListPage extends StatelessWidget {
     required this.selectedDayIndex,
     required this.items,
     required this.allItems,
+    this.term = TermSettings.empty,
     this.highlightedItemId,
     required this.conflictingIds,
     required this.onDaySelected,
@@ -27,6 +29,7 @@ class ScheduleListPage extends StatelessWidget {
   final int selectedDayIndex;
   final List<ScheduleItem> items;
   final List<ScheduleItem> allItems;
+  final TermSettings term;
   final String? highlightedItemId;
   final Set<String> conflictingIds;
   final ValueChanged<int> onDaySelected;
@@ -118,8 +121,11 @@ class ScheduleListPage extends StatelessWidget {
               child: _ClassCard(
                 item: item,
                 hasConflict: conflictingIds.contains(item.id),
-                isPast: isSchedulePast(item, now: now),
-                inProgress: isScheduleInProgress(item, now: now),
+                isPast:
+                    occursOn(item, now, term) && isSchedulePast(item, now: now),
+                inProgress:
+                    occursOn(item, now, term) &&
+                    isScheduleInProgress(item, now: now),
                 highlighted: item.id == highlightedItemId,
                 onEdit: () => onEdit(item),
                 onDelete: () => onDelete(item),
@@ -445,6 +451,11 @@ class _ClassCard extends StatelessWidget {
                               const InfoPill(
                                 icon: Icons.play_arrow_rounded,
                                 label: 'Now',
+                              ),
+                            if (item.weekPattern != WeekPattern.everyWeek)
+                              InfoPill(
+                                icon: Icons.repeat,
+                                label: item.weekPattern.label,
                               ),
                             if (item.room.isNotEmpty)
                               InfoPill(

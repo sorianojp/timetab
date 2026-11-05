@@ -29,7 +29,7 @@ void main() {
   group('backup', () {
     test('round-trips every field', () {
       final items = [item('a', reminder: 15), item('b', day: 4, end: 600)];
-      final restored = decodeBackup(encodeBackup(items));
+      final restored = decodeBackup(encodeBackup(items)).items;
 
       expect(restored, hasLength(2));
       expect(restored.first.toJson(), items.first.toJson());
@@ -40,7 +40,7 @@ void main() {
       final restored = decodeBackup(
         '[{"id":"x","title":"Art","room":"","instructor":"","dayIndex":2,'
         '"startMinute":60,"endMinute":120}]',
-      );
+      ).items;
       expect(restored.single.title, 'Art');
     });
 
@@ -127,7 +127,10 @@ void main() {
     expect(find.textContaining('Clashes with Biology'), findsOneWidget);
 
     await tester.enterText(find.byType(TextFormField).first, 'Chemistry');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
     await tester.ensureVisible(find.text('Add').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Add').last);
     await tester.pumpAndSettle();
 

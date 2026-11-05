@@ -63,7 +63,7 @@ class _NameOnboardingPageState extends State<NameOnboardingPage> {
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(24),
                         child: Image.asset(
-                          'assets/logo/logo.png',
+                          'assets/logo/logo-v6-table-cells.png',
                           width: 96,
                           height: 96,
                           semanticLabel: appTitle,

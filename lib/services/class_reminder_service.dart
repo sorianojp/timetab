@@ -7,6 +7,8 @@ import 'package:timezone/data/latest_all.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../models/schedule_item.dart';
+import '../models/term_settings.dart';
+import '../utils/schedule_utils.dart';
 
 enum ReminderSyncResult {
   scheduled,
@@ -71,24 +73,28 @@ class ClassReminderService {
           defaultTargetPlatform == TargetPlatform.iOS ||
           defaultTargetPlatform == TargetPlatform.macOS);
 
-  /// Schedules (or cancels) the weekly reminder for [item]. When
-  /// [requestPermission] is false the user is never prompted; the reminder is
-  /// only scheduled if notifications are already allowed.
-  Future<ReminderSyncResult> syncItem(
-    ScheduleItem item, {
-    bool requestPermission = true,
+  /// Rebuilds every class reminder from the whole timetable.
+  ///
+  /// When [requestPermission] is false the user is never prompted; reminders
+  /// are only scheduled if notifications are already allowed. Call this after
+  /// any change, and at startup so reminders follow time zone changes,
+  /// reinstalls, restored data, and the rolling window of one-off reminders.
+  Future<ReminderSyncResult> syncAll(
+    List<ScheduleItem> items, {
+    TermSettings term = TermSettings.empty,
+    bool requestPermission = false,
   }) async {
+    final wantsReminders = items.any((item) => item.reminderMinutesBefore > 0);
     if (!_isSupported) {
-      return item.reminderMinutesBefore <= 0
-          ? ReminderSyncResult.disabled
-          : ReminderSyncResult.unsupported;
+      return wantsReminders
+          ? ReminderSyncResult.unsupported
+          : ReminderSyncResult.disabled;
     }
 
     try {
       await _ensureInitialized();
-      await _notifications.cancel(id: notificationIdForSchedule(item.id));
-
-      if (item.reminderMinutesBefore <= 0) {
+      await _notifications.cancelAllPendingNotifications();
+      if (!wantsReminders) {
         return ReminderSyncResult.disabled;
       }
 
@@ -100,51 +106,39 @@ class ClassReminderService {
       }
       final exact = await canScheduleExact();
 
-      final reminderTime = nextReminderDate(
-        item: item,
-        location: tz.local,
-        now: tz.TZDateTime.now(tz.local),
-      );
-      await _notifications.zonedSchedule(
-        id: notificationIdForSchedule(item.id),
-        title: '${item.title} starts soon',
-        body: item.room.isEmpty
-            ? item.timeRange
-            : '${item.room} · ${item.timeRange}',
-        scheduledDate: reminderTime,
-        notificationDetails: _notificationDetails,
-        androidScheduleMode: exact
-            ? AndroidScheduleMode.exactAllowWhileIdle
-            : AndroidScheduleMode.inexactAllowWhileIdle,
-        matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
-        payload: item.id,
-      );
+      final plan = planReminders(items, term: term, now: DateTime.now());
+      for (final reminder in plan) {
+        final item = reminder.item;
+        final when = reminder.time;
+        await _notifications.zonedSchedule(
+          id: reminder.notificationId,
+          title: '${item.title} starts soon',
+          body: item.room.isEmpty
+              ? item.timeRange
+              : '${item.room} · ${item.timeRange}',
+          scheduledDate: tz.TZDateTime(
+            tz.local,
+            when.year,
+            when.month,
+            when.day,
+            when.hour,
+            when.minute,
+          ),
+          notificationDetails: _notificationDetails,
+          androidScheduleMode: exact
+              ? AndroidScheduleMode.exactAllowWhileIdle
+              : AndroidScheduleMode.inexactAllowWhileIdle,
+          matchDateTimeComponents: reminder.repeatsWeekly
+              ? DateTimeComponents.dayOfWeekAndTime
+              : null,
+          payload: item.id,
+        );
+      }
       return exact
           ? ReminderSyncResult.scheduled
           : ReminderSyncResult.scheduledInexact;
     } catch (_) {
       return ReminderSyncResult.failed;
-    }
-  }
-
-  /// Re-creates every reminder from the saved timetable without prompting.
-  /// Run at startup so reminders follow time zone changes, reinstalls, and
-  /// restored data.
-  Future<void> resyncAll(List<ScheduleItem> items) async {
-    final withReminders = items
-        .where((item) => item.reminderMinutesBefore > 0)
-        .toList();
-    if (!_isSupported || withReminders.isEmpty) {
-      return;
-    }
-    try {
-      await _ensureInitialized();
-      await _notifications.cancelAllPendingNotifications();
-      for (final item in withReminders) {
-        await syncItem(item, requestPermission: false);
-      }
-    } catch (_) {
-      // Startup must never fail because of notification housekeeping.
     }
   }
 
@@ -220,18 +214,6 @@ class ClassReminderService {
       await _notifications.cancelAllPendingNotifications();
     } catch (_) {
       // Nothing to clean up if notifications are unavailable.
-    }
-  }
-
-  Future<void> cancelItem(String itemId) async {
-    if (!_isSupported) {
-      return;
-    }
-    try {
-      await _ensureInitialized();
-      await _notifications.cancel(id: notificationIdForSchedule(itemId));
-    } catch (_) {
-      // A class should still be removable if notification cleanup fails.
     }
   }
 
@@ -337,4 +319,108 @@ tz.TZDateTime nextReminderDate({
     );
   }
   return reminderTime;
+}
+
+/// One reminder to schedule.
+class PlannedReminder {
+  const PlannedReminder({
+    required this.item,
+    required this.time,
+    required this.repeatsWeekly,
+  });
+
+  final ScheduleItem item;
+
+  /// Local time of the (first) reminder.
+  final DateTime time;
+
+  /// Repeats every week at the same time, with no end.
+  final bool repeatsWeekly;
+
+  int get notificationId => repeatsWeekly
+      ? notificationIdForSchedule(item.id)
+      : notificationIdForSchedule('${item.id}@${time.toIso8601String()}');
+}
+
+/// iOS keeps at most 64 pending notifications per app; stay under it.
+const maxPendingReminders = 60;
+
+/// One-off reminders are scheduled this far ahead and topped up whenever the
+/// app opens.
+const reminderWindowDays = 28;
+
+/// Decides which reminders to schedule.
+///
+/// Classes that meet every week, with no term dates or holidays to skip,
+/// get one repeating weekly reminder that never runs out. Everything else
+/// (alternating weeks, term limits, holidays) gets individual reminders for
+/// the next [reminderWindowDays] days, soonest first.
+List<PlannedReminder> planReminders(
+  List<ScheduleItem> items, {
+  required TermSettings term,
+  required DateTime now,
+}) {
+  final repeating = <PlannedReminder>[];
+  final oneOff = <PlannedReminder>[];
+  final today = dateOnly(now);
+
+  for (final item in items) {
+    if (item.reminderMinutesBefore <= 0) {
+      continue;
+    }
+    if (!term.limitsOccurrences && item.weekPattern == WeekPattern.everyWeek) {
+      final next = nextReminderDate(
+        item: item,
+        location: tz.UTC,
+        now: tz.TZDateTime.utc(
+          now.year,
+          now.month,
+          now.day,
+          now.hour,
+          now.minute,
+          now.second,
+        ),
+      );
+      repeating.add(
+        PlannedReminder(
+          item: item,
+          time: DateTime(
+            next.year,
+            next.month,
+            next.day,
+            next.hour,
+            next.minute,
+          ),
+          repeatsWeekly: true,
+        ),
+      );
+      continue;
+    }
+
+    for (var offset = 0; offset <= reminderWindowDays; offset++) {
+      final date = DateTime(today.year, today.month, today.day + offset);
+      if (!occursOn(item, date, term)) {
+        continue;
+      }
+      final time = DateTime(
+        date.year,
+        date.month,
+        date.day,
+        0,
+        item.startMinute - item.reminderMinutesBefore,
+      );
+      if (time.isAfter(now)) {
+        oneOff.add(
+          PlannedReminder(item: item, time: time, repeatsWeekly: false),
+        );
+      }
+    }
+  }
+
+  oneOff.sort((a, b) => a.time.compareTo(b.time));
+  final budget = (maxPendingReminders - repeating.length).clamp(
+    0,
+    maxPendingReminders,
+  );
+  return [...repeating.take(maxPendingReminders), ...oneOff.take(budget)];
 }
