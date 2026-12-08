@@ -13,4 +13,4 @@ flutter-dev, qa (schedule parser/reminder tests), reviewer, mobile-release (only
 - Never print or commit `.env` values, keys, or keystores.
 
 ## Notes
-Write decisions and task summaries to `~/AIOffice/vault/time_tab/`.
+Write decisions and task summaries to `~/JP/vault/time_tab/`.
