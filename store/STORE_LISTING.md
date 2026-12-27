@@ -15,7 +15,7 @@ Copy for Google Play and the App Store, plus the answers to each store's privacy
 | Price | Free |
 | Contains ads | No |
 | In-app purchases | No |
-| Privacy policy URL | _host `PRIVACY.md` and paste the link here_ |
+| Privacy policy URL | https://sorianojp.github.io/timetab/ (works after GitHub Pages is turned on for the `docs` folder) |
 
 ## Short description (Google Play, max 80 characters)
 
@@ -35,23 +35,23 @@ Copy for Google Play and the App Store, plus the answers to each store's privacy
 > Take a photo of your registration form or printed schedule and TimeTab reads it for you: subjects, days, times, rooms and teachers. Review the classes, fix anything, and import them in one tap. Scanning happens on your phone.
 >
 > **Know what's next**
-> The dashboard shows the class happening now, how long is left, and what comes after, with today's classes at a glance. Add the home screen widget (Android) to see your next class without opening the app.
+> Today shows the class happening now, how long is left, and what comes after, with all of today's classes below. Add the home screen widget (Android) to see your next class without opening the app.
 >
 > **Reminders that fit your term**
-> Get a notification before each class, from 5 minutes to an hour ahead. Set your term dates and holidays so reminders stop on days off and after finals. Classes that alternate weeks (Week A / Week B) are supported too.
+> Get a notification before each class, from 5 minutes to an hour ahead. For the ones you must not miss, choose an alarm that rings until you stop it (Android). Set your term dates and holidays so reminders stop on days off and after finals. Classes that alternate weeks (Week A / Week B) are supported too.
 >
 > **Your week, your way**
-> - List view by day, and a weekly grid you can tap to add a class
+> - Classes day by day, and a weekly grid you can tap to add a class
 > - Add a class to several days at once
 > - Clash warnings when two classes overlap
-> - Colour-code your subjects
+> - A color and picture for every subject
 > - Dark mode, and 12- or 24-hour time to match your phone
 >
 > **Share and keep it safe**
 > Share your timetable as an image in your class group chat. Back up your timetable to a file and restore it on a new phone.
 >
 > **Private by design**
-> No account, no sign-up, no ads. Your timetable stays on your device.
+> No account, no sign-up, no ads. Your classes and photos are not sent to us.
 
 ## Keywords (App Store, max 100 characters)
 
@@ -61,30 +61,42 @@ Copy for Google Play and the App Store, plus the answers to each store's privacy
 
 ## What's new (first release)
 
-> First release of TimeTab: scan your schedule, reminders, term dates and holidays, Week A/B classes, home screen widget, and backups.
+> First release of TimeTab: scan your schedule, reminders and alarms, term dates and holidays, Week A/B classes, home screen widget, and backups.
 
 ---
 
 ## Google Play: Data safety form
 
+Google counts what a library inside the app sends, so ML Kit (the schedule scanner) has to be declared even though the developer never sees the data. Based on [Google's ML Kit page](https://developers.google.com/ml-kit/android-data-disclosure).
+
 | Question | Answer |
 |---|---|
-| Does your app collect or share any of the required user data types? | **No.** Everything the user enters stays on the device. TimeTab has no servers. |
-| Is all user data encrypted in transit? | Not applicable (no data is transmitted by the app). |
-| Do you provide a way for users to request that their data be deleted? | Data is stored only on the device; uninstalling the app deletes it. |
+| Does your app collect or share any of the required user data types? | **Yes** |
+| Is all of the user data collected by your app encrypted in transit? | **Yes** |
+| Can users create an account? | **No** |
+| Can users request that their data is deleted? | **No** (the developer holds no data; uninstalling removes what is on the phone) |
 
-Notes for the reviewer:
-- **Camera / photos** are used only to scan a schedule on the device (Google ML Kit, on-device). Images are not uploaded or kept.
-- Google ML Kit may send Google limited diagnostics; this is covered by Google's own terms and is not collected by the developer. If you want to be conservative, declare **App info and performance → Diagnostics, collected, not shared, used for analytics** with a note that it comes from Google ML Kit.
+Data types to tick, all because of ML Kit:
 
-### Permissions to justify
+| Data type | Collected | Shared | Processed only for a moment | Required or optional | Why |
+|---|---|---|---|---|---|
+| App info and performance → **Diagnostics** | Yes | No | No | Required | Analytics |
+| Device or other IDs → **Device or other IDs** | Yes | No | No | Required | Analytics |
+
+Do not tick names, photos or files: the app uses them only on the phone, which Google does not count as collecting.
+
+### Permissions
 
 | Permission | Why |
 |---|---|
-| Camera (via the system picker) | Scan a printed class schedule |
 | `POST_NOTIFICATIONS` | Class reminders |
-| `SCHEDULE_EXACT_ALARM` | Deliver class reminders at the time the user chose (Play Console: **Alarms & reminders** declaration — the app is a timetable with user-set reminders) |
-| `RECEIVE_BOOT_COMPLETED` | Restore reminders and the widget after a restart |
+| `SCHEDULE_EXACT_ALARM` | Class reminders at the minute the student chose. The student turns it on in the phone's settings. (Google asks for a declaration for `USE_EXACT_ALARM`, which this app does not use.) |
+| `USE_FULL_SCREEN_INTENT` | Opens a class alarm on a locked phone. Play Console asks for a **Full-screen intent** declaration: the use is an alarm that the student sets for a class. If Google does not count TimeTab as an alarm app, the student allows it in the phone's settings; the app asks for that when a class gets an alarm |
+| `RECEIVE_BOOT_COMPLETED` | Sets the reminders and the widget again after a restart |
+| `INTERNET`, `ACCESS_NETWORK_STATE` | Added by ML Kit for its technical information |
+| `VIBRATE`, `WAKE_LOCK`, `FOREGROUND_SERVICE` | Added by the notification and widget libraries |
+
+There is no camera permission: photos are taken with the phone's own camera app.
 
 ### Content rating questionnaire
 
@@ -92,7 +104,7 @@ Category **Utility, Productivity, Communication, or Other**. No violence, sexual
 
 ### Target audience
 
-Ages 13+ (students). If you select under-13 age groups, Google's Families policy applies; the app has no ads or data collection, so it should comply, but you'd need to confirm ML Kit's diagnostics meet the Families requirements.
+Ages 13 and older (students). Do not select the under-13 groups: Google's Families policy would then apply, and it has rules for libraries such as ML Kit.
 
 ---
 
@@ -100,7 +112,7 @@ Ages 13+ (students). If you select under-13 age groups, Google's Families policy
 
 | Question | Answer |
 |---|---|
-| Do you or your third-party partners collect data from this app? | **No**, if you treat ML Kit diagnostics as not collected by you. Conservative alternative: **Diagnostics → Performance Data**, not linked to the user, not used for tracking. |
+| Do you or your third-party partners collect data from this app? | **Yes**, because of ML Kit: **Diagnostics** and **Identifiers → Device ID**, for analytics, not linked to the user and not used for tracking. Check this against ML Kit's own page for iOS before sending. |
 | Tracking | No |
 
 ### Usage descriptions already in `Info.plist`
@@ -116,3 +128,9 @@ Ages 13+ (students). If you select under-13 age groups, Google's Families policy
 
 - iPhone 6.7": `store/screenshots/ios/` (1290 × 2796)
 - Google Play phone: `store/screenshots/android/` (1080 × 1920)
+
+### Google Play graphics
+
+- App icon: `store/graphics/icon.png` (512 × 512)
+- Feature graphic: `store/graphics/feature-graphic.png` (1024 × 500)
+- Draw them again with `flutter test tool/app_icon_test.dart`

@@ -14,7 +14,7 @@
         android:layout_width="5dp"
         android:layout_height="match_parent"
         android:layout_marginEnd="12dp"
-        android:background="#2563EB" />
+        android:background="@color/widget_label" />
 
     <LinearLayout
         android:layout_width="0dp"
@@ -27,11 +27,10 @@
             android:id="@+id/widget_label"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:letterSpacing="0.08"
             android:maxLines="1"
-            android:text="TIMETAB"
-            android:textColor="#B3FFFFFF"
-            android:textSize="11sp"
+            android:text="TimeTab"
+            android:textColor="@color/widget_label"
+            android:textSize="13sp"
             android:textStyle="bold" />
 
         <TextView
@@ -42,7 +41,7 @@
             android:ellipsize="end"
             android:maxLines="2"
             android:text="No upcoming classes"
-            android:textColor="#FFFFFF"
+            android:textColor="@color/widget_title"
             android:textSize="18sp"
             android:textStyle="bold" />
 
@@ -54,7 +53,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="Open TimeTab to add or refresh"
-            android:textColor="#B3FFFFFF"
+            android:textColor="@color/widget_details"
             android:textSize="13sp" />
     </LinearLayout>
 </LinearLayout>

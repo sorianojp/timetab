@@ -26,6 +26,7 @@ class ScheduleItem {
     required this.endMinute,
     required this.color,
     this.reminderMinutesBefore = 0,
+    this.alarm = false,
     this.weekPattern = WeekPattern.everyWeek,
   });
 
@@ -38,6 +39,9 @@ class ScheduleItem {
   final int endMinute;
   final Color color;
   final int reminderMinutesBefore;
+
+  /// The reminder rings until someone stops it, on phones that can.
+  final bool alarm;
   final WeekPattern weekPattern;
 
   factory ScheduleItem.fromJson(Map<String, dynamic> json) {
@@ -55,6 +59,7 @@ class ScheduleItem {
       reminderMinutesBefore: json['reminderMinutesBefore'] is num
           ? (json['reminderMinutesBefore'] as num).toInt()
           : 0,
+      alarm: json['alarm'] == true,
       weekPattern: switch (json['weekPattern']) {
         1 => WeekPattern.weekA,
         2 => WeekPattern.weekB,
@@ -78,6 +83,7 @@ class ScheduleItem {
       color: color,
       reminderMinutesBefore:
           reminderMinutesBefore ?? this.reminderMinutesBefore,
+      alarm: alarm,
       weekPattern: weekPattern ?? this.weekPattern,
     );
   }
@@ -120,6 +126,7 @@ class ScheduleItem {
       'endMinute': endMinute,
       'color': color.toARGB32(),
       'reminderMinutesBefore': reminderMinutesBefore,
+      'alarm': alarm,
       'weekPattern': weekPattern.index,
     };
   }

@@ -9,6 +9,7 @@ import 'package:timezone/timezone.dart' as tz;
 import '../models/schedule_item.dart';
 import '../models/term_settings.dart';
 import '../utils/schedule_utils.dart';
+import 'class_alarm_service.dart';
 
 enum ReminderSyncResult {
   scheduled,
@@ -95,6 +96,7 @@ class ClassReminderService {
       await _ensureInitialized();
       await _notifications.cancelAllPendingNotifications();
       if (!wantsReminders) {
+        await ClassAlarmService.replaceAll(const []);
         return ReminderSyncResult.disabled;
       }
 
@@ -102,20 +104,25 @@ class ClassReminderService {
           ? await _requestPermission()
           : await _hasPermission();
       if (!allowed) {
+        // An alarm is a notification too, so it could not ring.
+        await ClassAlarmService.replaceAll(const []);
         return ReminderSyncResult.permissionDenied;
       }
       final exact = await canScheduleExact();
 
       final plan = planReminders(items, term: term, now: DateTime.now());
+      bool rings(PlannedReminder reminder) =>
+          ClassAlarmService.ringsFor(reminder.item);
+      await ClassAlarmService.replaceAll(plan.where(rings));
       for (final reminder in plan) {
-        final item = reminder.item;
+        if (rings(reminder)) {
+          continue;
+        }
         final when = reminder.time;
         await _notifications.zonedSchedule(
           id: reminder.notificationId,
-          title: '${item.title} starts soon',
-          body: item.room.isEmpty
-              ? item.timeRange
-              : '${item.room} · ${item.timeRange}',
+          title: reminder.title,
+          body: reminder.body,
           scheduledDate: tz.TZDateTime(
             tz.local,
             when.year,
@@ -131,7 +138,7 @@ class ClassReminderService {
           matchDateTimeComponents: reminder.repeatsWeekly
               ? DateTimeComponents.dayOfWeekAndTime
               : null,
-          payload: item.id,
+          payload: reminder.item.id,
         );
       }
       return exact
@@ -179,6 +186,29 @@ class ClassReminderService {
     }
   }
 
+  /// Opens the Android settings for what an alarm still needs: to ring at the
+  /// exact minute, and to open on a locked phone.
+  Future<void> requestAlarm() async {
+    if (!ClassAlarmService.isSupported) {
+      return;
+    }
+    if (!await canScheduleExact()) {
+      await requestExactAlarms();
+    }
+    if (await ClassAlarmService.canFillScreen()) {
+      return;
+    }
+    try {
+      await _notifications
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >()
+          ?.requestFullScreenIntentPermission();
+    } catch (_) {
+      // The alarm still rings, as a message at the top of the screen.
+    }
+  }
+
   Future<bool> _hasPermission() async {
     if (defaultTargetPlatform == TargetPlatform.android) {
       final enabled = await _notifications
@@ -212,6 +242,7 @@ class ClassReminderService {
     try {
       await _ensureInitialized();
       await _notifications.cancelAllPendingNotifications();
+      await ClassAlarmService.replaceAll(const []);
     } catch (_) {
       // Nothing to clean up if notifications are unavailable.
     }
@@ -336,6 +367,11 @@ class PlannedReminder {
 
   /// Repeats every week at the same time, with no end.
   final bool repeatsWeekly;
+
+  String get title => '${item.title} starts soon';
+
+  String get body =>
+      item.room.isEmpty ? item.timeRange : '${item.room} · ${item.timeRange}';
 
   int get notificationId => repeatsWeekly
       ? notificationIdForSchedule(item.id)

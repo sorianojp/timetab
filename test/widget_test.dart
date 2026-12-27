@@ -1,11 +1,21 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:shared_preferences/shared_preferences.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import 'package:timetab/main.dart';
 import 'package:timetab/models/schedule_item.dart';
+import 'package:timetab/models/term_settings.dart';
 import 'package:timetab/services/class_reminder_service.dart';
+import 'package:timetab/services/timetable_backup.dart';
 import 'package:timetab/utils/schedule_utils.dart';
+import 'package:timetab/widgets/subject_picture.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 void main() {
@@ -51,10 +61,10 @@ void main() {
     await tester.pumpWidget(const TimeTabApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('TimeTab'), findsOneWidget);
     expect(find.textContaining(', Alex'), findsOneWidget);
-    expect(find.text('Dashboard'), findsWidgets);
-    expect(find.text('Week'), findsNothing);
+    for (final tab in ['Today', 'Classes', 'Week']) {
+      expect(find.text(tab), findsOneWidget);
+    }
     expect(find.text('Build your timetable'), findsOneWidget);
   });
 
@@ -62,7 +72,7 @@ void main() {
     await tester.pumpWidget(const TimeTabApp());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('List'));
+    await tester.tap(find.text('Classes'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('add-class-button')));
     await tester.pumpAndSettle();
@@ -76,8 +86,10 @@ void main() {
 
     expect(
       tester
-          .widget<ChoiceChip>(find.byKey(const ValueKey('subject-color-Blue')))
-          .selected,
+          .widget<PictureChoice>(
+            find.byKey(const ValueKey('subject-color-Blue')),
+          )
+          .isChosen,
       isTrue,
     );
     await tester.ensureVisible(
@@ -88,10 +100,10 @@ void main() {
     await tester.pump();
     expect(
       tester
-          .widget<ChoiceChip>(
+          .widget<PictureChoice>(
             find.byKey(const ValueKey('subject-color-Purple')),
           )
-          .selected,
+          .isChosen,
       isTrue,
     );
   });
@@ -102,7 +114,7 @@ void main() {
     await tester.pumpWidget(const TimeTabApp());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('List'));
+    await tester.tap(find.text('Classes'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('add-class-button')));
     await tester.pumpAndSettle();
@@ -125,7 +137,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(const TimeTabApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('List'));
+    await tester.tap(find.text('Classes'));
     await tester.pumpAndSettle();
 
     expect(find.text('Design Lab'), findsWidgets);
@@ -139,10 +151,10 @@ void main() {
     await tester.pumpWidget(const TimeTabApp());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Grid'));
+    await tester.tap(find.text('Week'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Week'), findsOneWidget);
+    expect(find.text('Your week'), findsOneWidget);
     expect(find.text('Mon'), findsOneWidget);
     expect(find.text('Tue'), findsOneWidget);
     expect(find.text('Sat'), findsOneWidget);
@@ -159,7 +171,7 @@ void main() {
 
     await tester.pumpWidget(const TimeTabApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('List'));
+    await tester.tap(find.text('Classes'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Thu'));
     await tester.pumpAndSettle();
@@ -176,7 +188,7 @@ void main() {
 
     await tester.pumpWidget(const TimeTabApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Grid'));
+    await tester.tap(find.text('Week'));
     await tester.pumpAndSettle();
 
     expect(find.text('Physics'), findsWidgets);
@@ -237,7 +249,9 @@ void main() {
       Brightness.light,
     );
 
-    await tester.tap(find.byTooltip('Use dark mode'));
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dark mode'));
     await tester.pumpAndSettle();
 
     expect(
@@ -295,7 +309,7 @@ void main() {
     await tester.pumpWidget(const TimeTabApp());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('List'));
+    await tester.tap(find.text('Classes'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Mon'));
     await tester.pumpAndSettle();
@@ -324,7 +338,7 @@ void main() {
 
     await tester.pumpWidget(const TimeTabApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('List'));
+    await tester.tap(find.text('Classes'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Thu'));
     await tester.pumpAndSettle();
@@ -349,7 +363,8 @@ void main() {
     await tester.pumpWidget(const TimeTabApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('NOW'), findsOneWidget);
+    // On the card and in the list below it.
+    expect(find.text('Now'), findsNWidgets(2));
     expect(find.text('Today at a glance'), findsOneWidget);
     expect(find.text('Long Study Block'), findsNWidgets(2));
   });
@@ -361,11 +376,11 @@ void main() {
 
     await tester.pumpWidget(const TimeTabApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('More options'));
+    await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Reminders for all classes'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('15 minutes before'));
+    await tester.tap(find.text('15'));
     await tester.pumpAndSettle();
 
     final preferences = await SharedPreferences.getInstance();
@@ -375,6 +390,247 @@ void main() {
       hasLength(2),
     );
   });
+
+  testWidgets('reports an error when saving a class throws', (tester) async {
+    SharedPreferencesStorePlatform.instance = _ThrowingSaveStore();
+
+    await tester.pumpWidget(const TimeTabApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Classes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('add-class-button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).at(0), 'Design Lab');
+    // Dismiss the keyboard so the sheet can scroll to the button.
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    await tester.ensureVisible(find.text('Add').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add').last);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Could not save your timetable on this device.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('reports an error when saving term settings throws', (
+    tester,
+  ) async {
+    SharedPreferencesStorePlatform.instance = _ThrowingSaveStore();
+
+    await tester.pumpWidget(const TimeTabApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Term & holidays'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Could not save your timetable on this device.'),
+      findsOneWidget,
+    );
+    expect(find.text('Term settings saved'), findsNothing);
+  });
+
+  group('restoring a backup', () {
+    const saveError = 'Could not save your timetable on this device.';
+    final today = DateTime.now().weekday - 1;
+    // Class reminders are unsupported on Windows, so syncing them does not
+    // wait for a notification plugin that tests do not have.
+    final platform = TargetPlatformVariant.only(TargetPlatform.windows);
+
+    ScheduleItem allDay(String title) => ScheduleItem(
+      id: title,
+      title: title,
+      room: '',
+      instructor: '',
+      dayIndex: today,
+      startMinute: 0,
+      endMinute: 1439,
+      color: Colors.blue,
+    );
+
+    /// Starts with Biology, then replaces it with a backup of Chemistry that
+    /// also has term dates.
+    Future<void> replaceFromBackup(
+      WidgetTester tester,
+      _ThrowingSaveStore store,
+    ) async {
+      final realPicker = FilePickerPlatform.instance;
+      addTearDown(() => FilePickerPlatform.instance = realPicker);
+      FilePickerPlatform.instance = _FakeFilePicker(
+        encodeBackup([
+          allDay('Chemistry'),
+        ], term: TermSettings(startDate: DateTime(2020))),
+      );
+      SharedPreferencesStorePlatform.instance = store;
+
+      await tester.pumpWidget(const TimeTabApp());
+      await tester.pumpAndSettle();
+      expect(find.text('Biology'), findsWidgets);
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Restore from backup'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Restore from backup'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Replace'));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+
+    Future<SharedPreferences> storedPreferences() async {
+      final preferences = await SharedPreferences.getInstance();
+      // Drop values that were cached but never written.
+      await preferences.reload();
+      return preferences;
+    }
+
+    _ThrowingSaveStore storeWithBiology(Set<String> failingKeys) =>
+        _ThrowingSaveStore(
+          failingKeys: failingKeys,
+          items: jsonEncode([allDay('Biology').toJson()]),
+        );
+
+    for (final failingKey in ['timetab.schedule.items', 'timetab.term']) {
+      testWidgets('keeps the old timetable when $failingKey cannot be saved', (
+        tester,
+      ) async {
+        await replaceFromBackup(tester, storeWithBiology({failingKey}));
+
+        expect(find.text(saveError), findsOneWidget);
+        expect(find.text('Biology'), findsWidgets);
+        expect(find.text('Chemistry'), findsNothing);
+        final preferences = await storedPreferences();
+        expect(
+          preferences.getString('timetab.schedule.items'),
+          contains('Biology'),
+        );
+        expect(
+          preferences.getString('timetab.term') ?? '',
+          isNot(contains('startDate')),
+        );
+
+        // No success message is waiting behind the error.
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        expect(find.text('Restored 1 class'), findsNothing);
+      }, variant: platform);
+    }
+
+    testWidgets('can be undone', (tester) async {
+      await replaceFromBackup(tester, storeWithBiology({}));
+      expect(find.text('Restored 1 class'), findsOneWidget);
+      expect(find.text('Chemistry'), findsWidgets);
+
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Biology'), findsWidgets);
+      final preferences = await storedPreferences();
+      expect(
+        preferences.getString('timetab.schedule.items'),
+        contains('Biology'),
+      );
+      expect(
+        preferences.getString('timetab.term'),
+        isNot(contains('startDate')),
+      );
+    }, variant: platform);
+
+    testWidgets('reports an error when undo cannot be saved', (tester) async {
+      final store = storeWithBiology({});
+      await replaceFromBackup(tester, store);
+
+      store.failingKeys.add('timetab.term');
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(saveError), findsOneWidget);
+      expect(find.text('Chemistry'), findsWidgets);
+      final preferences = await storedPreferences();
+      expect(
+        preferences.getString('timetab.schedule.items'),
+        contains('Chemistry'),
+      );
+    }, variant: platform);
+  });
+}
+
+/// Loads normally but throws when writing [failingKeys], like a failing
+/// platform plugin.
+class _ThrowingSaveStore extends InMemorySharedPreferencesStore {
+  _ThrowingSaveStore({
+    this.failingKeys = const {'timetab.schedule.items', 'timetab.term'},
+    String? items,
+  }) : super.withData({
+         'flutter.timetab.profile.studentName': 'Alex',
+         'flutter.timetab.schedule.items': ?items,
+       });
+
+  final Set<String> failingKeys;
+
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) async {
+    if (failingKeys.any((failing) => key == 'flutter.$failing')) {
+      throw Exception('Storage is unavailable');
+    }
+    return super.setValue(valueType, key, value);
+  }
+}
+
+/// Always "picks" a file with the given text.
+class _FakeFilePicker extends FilePickerPlatform {
+  _FakeFilePicker(this.text);
+
+  final String text;
+
+  @override
+  Future<List<PlatformFile>> pickFiles({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    int compressionQuality = 0,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async => [_FakeFile(utf8.encode(text))];
+}
+
+final class _FakeFile extends PlatformFile {
+  _FakeFile(this.bytes);
+
+  final Uint8List bytes;
+
+  @override
+  String get name => 'timetab-backup.json';
+
+  @override
+  Uri get uri => Uri.parse('memory:$name');
+
+  @override
+  XFile get xFile => XFile.fromData(bytes, name: name);
+
+  @override
+  int? lengthSync() => bytes.length;
+
+  @override
+  Future<int?> length() async => bytes.length;
+
+  @override
+  Future<Uint8List> readAsBytes() async => bytes;
+
+  @override
+  Stream<Uint8List> readAsByteStream() => Stream.value(bytes);
 }
 
 void setStoredScheduleItems(String value) {

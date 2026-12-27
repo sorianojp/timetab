@@ -6,6 +6,13 @@ import 'package:share_plus/share_plus.dart';
 
 import '../constants.dart';
 import '../models/schedule_item.dart';
+import '../theme.dart';
+import '../widgets/bar_title.dart';
+import '../widgets/buddy.dart';
+import '../widgets/group.dart';
+import '../widgets/page_padding.dart';
+import '../widgets/section_title.dart';
+import '../widgets/subject_picture.dart';
 
 /// Previews the weekly timetable as an image and shares it as a PNG.
 class ShareTimetablePage extends StatefulWidget {
@@ -72,40 +79,49 @@ class _ShareTimetablePageState extends State<ShareTimetablePage> {
 
   @override
   Widget build(BuildContext context) {
+    final padding = pagePadding(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Share timetable')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(appCardRadius),
-                boxShadow: const [
-                  BoxShadow(color: Color(0x22000000), blurRadius: 16),
-                ],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(appCardRadius),
-                child: RepaintBoundary(
-                  key: _posterKey,
-                  child: TimetablePoster(
-                    items: widget.items,
-                    studentName: widget.studentName,
+      appBar: AppBar(title: const BarTitle('Share timetable')),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                padding: padding,
+                child: Center(
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    // The poster is as light as the page, so a line shows
+                    // where the image ends.
+                    foregroundDecoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: Theme.of(context).colorScheme.outlineVariant,
+                      ),
+                    ),
+                    child: RepaintBoundary(
+                      key: _posterKey,
+                      child: TimetablePoster(
+                        items: widget.items,
+                        studentName: widget.studentName,
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-        ),
-      ),
-      bottomNavigationBar: SafeArea(
-        minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: FilledButton.icon(
-          onPressed: _sharing ? null : _share,
-          icon: const Icon(Icons.ios_share_outlined),
-          label: Text(_sharing ? 'Preparing...' : 'Share image'),
+            Padding(
+              padding: padding.copyWith(top: 8, bottom: 12),
+              child: FilledButton(
+                onPressed: _sharing ? null : _share,
+                child: Text(_sharing ? 'Preparing...' : 'Share image'),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -125,109 +141,63 @@ class TimetablePoster extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const ink = Color(0xFF111111);
-    const muted = Color(0xFF6B6B6B);
-    const line = Color(0xFFE6E6E6);
-    final days = [
-      for (var day = 0; day < weekdayNames.length; day++)
-        if (items.any((item) => item.dayIndex == day)) day,
-    ];
-
-    return Material(
-      color: Colors.white,
-      child: DefaultTextStyle(
-        style: const TextStyle(fontFamily: appFontFamily, color: ink),
+    final theme = buildTheme(Brightness.light);
+    final muted = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return Theme(
+      data: theme,
+      child: Material(
+        color: theme.colorScheme.surface,
+        textStyle: theme.textTheme.bodyMedium,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                "$studentName's timetable",
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '${items.length} ${items.length == 1 ? 'class' : 'classes'} '
-                'a week',
-                style: const TextStyle(color: muted, fontSize: 13),
-              ),
-              const SizedBox(height: 16),
-              if (days.isEmpty)
-                const Text('No classes yet.', style: TextStyle(color: muted)),
-              for (final day in days) ...[
-                Container(
-                  padding: const EdgeInsets.only(top: 12, bottom: 6),
-                  decoration: const BoxDecoration(
-                    border: Border(top: BorderSide(color: line)),
-                  ),
-                  child: Text(
-                    weekdayNames[day].toUpperCase(),
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.1,
-                      color: muted,
-                    ),
-                  ),
-                ),
-                for (final item
-                    in items.where((item) => item.dayIndex == day).toList()
-                      ..sort((a, b) => a.startMinute.compareTo(b.startMinute)))
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Row(
+              Row(
+                spacing: 12,
+                children: [
+                  Expanded(
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          width: 4,
-                          height: 34,
-                          margin: const EdgeInsets.only(top: 2, right: 10),
-                          decoration: BoxDecoration(
-                            color: item.color,
-                            borderRadius: BorderRadius.circular(99),
-                          ),
+                        Text(
+                          "$studentName's timetable",
+                          style: theme.textTheme.headlineSmall,
                         ),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                item.title,
-                                style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                [
-                                  item.timeRange,
-                                  if (item.room.isNotEmpty) item.room,
-                                  if (item.weekPattern != WeekPattern.everyWeek)
-                                    item.weekPattern.label,
-                                ].join(' · '),
-                                style: const TextStyle(
-                                  fontSize: 12.5,
-                                  color: muted,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
+                        Text(
+                          '${classCount(items.length)} a week',
+                          style: muted,
                         ),
                       ],
                     ),
                   ),
-              ],
-              const SizedBox(height: 8),
-              const Text(
-                'Made with TimeTab',
-                textAlign: TextAlign.right,
-                style: TextStyle(fontSize: 11, color: muted),
+                  const Buddy(size: 60, happy: true),
+                ],
+              ),
+              if (items.isEmpty) Text('No classes yet.', style: muted),
+              for (final (day, name) in weekdayNames.indexed)
+                if (items.any((item) => item.dayIndex == day)) ...[
+                  SectionTitle(name, top: 18),
+                  Group(
+                    children: [
+                      for (final item
+                          in items
+                              .where((item) => item.dayIndex == day)
+                              .toList()
+                            ..sort(
+                              (a, b) => a.startMinute.compareTo(b.startMinute),
+                            ))
+                        _buildClass(item),
+                    ],
+                  ),
+                ],
+              const SizedBox(height: 14),
+              Text(
+                'Made with $appTitle',
+                textAlign: TextAlign.center,
+                style: muted?.copyWith(fontSize: 12),
               ),
             ],
           ),
@@ -235,4 +205,17 @@ class TimetablePoster extends StatelessWidget {
       ),
     );
   }
+
+  Widget _buildClass(ScheduleItem item) => ListTile(
+    dense: true,
+    leading: SubjectPicture(title: item.title, color: item.color),
+    title: Text(item.title),
+    subtitle: Text(
+      [
+        item.timeRange,
+        if (item.room.isNotEmpty) item.room,
+        if (item.weekPattern != WeekPattern.everyWeek) item.weekPattern.label,
+      ].join(' · '),
+    ),
+  );
 }

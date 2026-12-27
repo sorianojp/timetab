@@ -36,7 +36,7 @@ class NextClassWidgetProvider : HomeWidgetProvider() {
             )
 
             if (next == null) {
-                views.setTextViewText(R.id.widget_label, "TIMETAB")
+                views.setTextViewText(R.id.widget_label, "TimeTab")
                 views.setTextViewText(R.id.widget_title, "No upcoming classes")
                 views.setTextViewText(R.id.widget_details, "Open TimeTab to add or refresh")
                 views.setInt(R.id.widget_accent, "setBackgroundColor", 0xFF9E9E9E.toInt())
@@ -89,15 +89,15 @@ class NextClassWidgetProvider : HomeWidgetProvider() {
         if (inProgress) {
             // The widget only refreshes at class start/end, so show a fixed
             // end time rather than a countdown that would go stale.
-            return "NOW · UNTIL ${formatTime(context, next.end).uppercase()}"
+            return "Now, until ${formatTime(context, next.end)}"
         }
         val today = Calendar.getInstance()
         val day = Calendar.getInstance().apply { timeInMillis = next.start }
         val daysAhead = daysBetween(today, day)
         return when (daysAhead) {
-            0 -> "UP NEXT · TODAY"
-            1 -> "TOMORROW"
-            else -> DateFormat.format("EEE, MMM d", Date(next.start)).toString().uppercase()
+            0 -> "Up next today"
+            1 -> "Tomorrow"
+            else -> DateFormat.format("EEE, MMM d", Date(next.start)).toString()
         }
     }
 

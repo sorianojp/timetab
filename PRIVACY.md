@@ -1,52 +1,47 @@
-# TimeTab Privacy Policy
+# Privacy Policy: TimeTab
 
-_Last updated: November 5, 2026_
-
-TimeTab is a class timetable app. This policy explains what information the app uses and where it goes.
+Effective December 27, 2026.
 
 ## The short version
 
-- TimeTab has no accounts and no servers of its own.
-- Your timetable stays on your device unless you choose to share a backup file.
-- Photos you scan are read on your device and are not uploaded by TimeTab.
+TimeTab is a class timetable app. It has no accounts, no ads and no servers of its own. The developer cannot see your classes, your name or your photos.
 
-## Information TimeTab stores
+## What stays on your phone
 
-TimeTab saves the following **only on your device**:
+The name you enter, your classes (subject, room, teacher, day, time, color and reminder), your term dates and holidays, and your settings. The app saves them on your phone and does not send them to the developer.
 
-- The name you enter when you first open the app
-- Your classes: subject, room, teacher, day, time, colour, reminder setting, and whether the class meets every week or alternate weeks
-- Your term dates and holidays, if you add them
-- Your settings, such as dark mode
+## Photos you scan
 
-TimeTab does not send this information to us or to anyone else. Uninstalling the app deletes it.
+When you scan a schedule, you take a photo or choose one. The app reads the text on your phone. It does not upload the photo, and it deletes its temporary copy after the scan.
 
-## Camera and photos
+## What Google's scanner sends
 
-When you use **Scan schedule**, TimeTab asks to use your camera, or lets you choose a photo from your library. It reads the text in that photo on your device to find your classes. TimeTab does not upload the photo or keep a copy of it after the scan.
+Scanning uses Google ML Kit, which works on your phone. ML Kit may send Google technical information to find problems and measure use: the phone's model and Android version, the app's version, an identifier for this installation of the app, speed measurements and error codes. It is encrypted on the way. It does not include your photos or the text in them. Google explains this on its page about ML Kit and data: https://developers.google.com/ml-kit/android-data-disclosure
 
-Text recognition is provided by Google ML Kit, which runs on your device. Google's ML Kit may send Google limited diagnostic and usage information (for example, device type and app performance data), but not the contents of your photos. See [Google's ML Kit terms](https://developers.google.com/ml-kit/terms) for details.
+## When you choose to share
 
-## Notifications and alarms
+When you share your timetable as an image or save a backup file, you choose where it goes, such as Messenger or Google Drive. The privacy policy of that app or service then applies.
 
-If you turn on class reminders, TimeTab asks for permission to send notifications. On Android it may also ask for **Alarms & reminders** permission so reminders arrive on time. Reminders are scheduled on your device and are not sent through any server.
+## Android backup
 
-## Home screen widget
+If backup is turned on in your phone's settings, Android may save the app's data to your own Google account. The developer cannot see it.
 
-The optional Android home screen widget shows your current or next class. Its data is stored on your device and read only by the widget.
+## Permissions
 
-## Backups
+The app asks to show notifications and to set alarms, including on the lock screen, to remind you before class. It sets the reminders and the home screen widget again after the phone restarts. You can turn reminders off in the app's Settings.
 
-**Back up timetable** creates a file with your classes and opens your device's share menu. The file goes only where you choose to send or save it, such as Google Drive, email, or Files. **Restore from backup** reads a file you pick and does not upload it anywhere.
+## Security
+
+Android keeps the app's data apart from other apps. Backup files that you save are not locked with a password, so keep them in a place you trust.
+
+## Keeping and deleting data
+
+Your data stays until you delete it. Uninstall the app, or clear its data in the phone's settings. Delete the backup files that you saved yourself, and any Android backup in your Google account.
 
 ## Children
 
-TimeTab does not knowingly collect personal information from anyone, including children. Everything you enter stays on your device.
+The app is made for students aged 13 and older. The developer does not collect personal information from anyone, including children.
 
-## Changes
+## Changes and questions
 
-If this policy changes, the new version will be posted here with a new "Last updated" date.
-
-## Contact
-
-Questions about this policy: [your contact email]
+If this policy changes, the new version and its date will be on this page. For questions, use the contact email on the app's Google Play page.

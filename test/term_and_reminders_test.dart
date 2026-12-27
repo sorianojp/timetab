@@ -1,9 +1,11 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:timetab/models/schedule_item.dart';
 import 'package:timetab/models/term_settings.dart';
+import 'package:timetab/services/class_alarm_service.dart';
 import 'package:timetab/services/class_reminder_service.dart';
 import 'package:timetab/services/home_widget_service.dart';
 import 'package:timetab/services/timetable_backup.dart';
@@ -17,6 +19,7 @@ ScheduleItem item(
   int day = 0,
   int start = 480,
   int reminder = 10,
+  bool alarm = false,
   WeekPattern pattern = WeekPattern.everyWeek,
 }) => ScheduleItem(
   id: id,
@@ -28,6 +31,7 @@ ScheduleItem item(
   endMinute: start + 60,
   color: const Color(0xFF2563EB),
   reminderMinutesBefore: reminder,
+  alarm: alarm,
   weekPattern: pattern,
 );
 
@@ -73,6 +77,58 @@ void main() {
     )!;
     expect(upcoming.date, DateTime(2026, 8, 24));
     expect(upcoming.daysAhead, 8);
+  });
+
+  test('a class remembers its alarm, and older classes have none', () {
+    final json = item('a', alarm: true).toJson();
+    expect(ScheduleItem.fromJson(json).alarm, isTrue);
+    expect(
+      ScheduleItem.fromJson(json).copyWith(reminderMinutesBefore: 5).alarm,
+      isTrue,
+    );
+    expect(ScheduleItem.fromJson(json..remove('alarm')).alarm, isFalse);
+  });
+
+  testWidgets('only Android rings, and only with a reminder', (tester) async {
+    expect(ClassAlarmService.ringsFor(item('a', alarm: true)), isTrue);
+    expect(ClassAlarmService.ringsFor(item('a')), isFalse);
+    expect(
+      ClassAlarmService.ringsFor(item('a', alarm: true, reminder: 0)),
+      isFalse,
+    );
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    final ringsOnIphone = ClassAlarmService.ringsFor(item('a', alarm: true));
+    debugDefaultTargetPlatformOverride = null;
+    expect(ringsOnIphone, isFalse);
+  });
+
+  testWidgets('sends the phone what to ring', (tester) async {
+    MethodCall? call;
+    const channel = MethodChannel('timetab/alarms');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (sent) async {
+      call = sent;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await ClassAlarmService.replaceAll(
+      planReminders(
+        [item('Math', alarm: true)],
+        term: TermSettings.empty,
+        now: DateTime(2026, 8, 16, 12),
+      ),
+    );
+    expect(call!.method, 'set');
+    expect(call!.arguments, [
+      {
+        'id': notificationIdForSchedule('Math'),
+        'time': DateTime(2026, 8, 17, 7, 50).millisecondsSinceEpoch,
+        'weekly': true,
+        'title': 'Math starts soon',
+        'body': '8:00 AM - 9:00 AM',
+      },
+    ]);
   });
 
   group('planReminders', () {

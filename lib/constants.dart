@@ -1,28 +1,6 @@
 import 'package:flutter/material.dart';
 
 const appTitle = 'TimeTab';
-const appFontFamily = 'Plus Jakarta Sans Variable';
-
-const appSurfaceColor = Colors.white;
-const appTextColor = Colors.black;
-const appConflictColor = Color(0xFFD32F2F);
-const appDarkBackgroundColor = Color(0xFF0D0D0D);
-const appDarkSurfaceColor = Color(0xFF1A1A1A);
-
-const appCardRadius = 18.0;
-const appControlRadius = 14.0;
-const editorSheetRadius = 28.0;
-const editorSheetAnimationDuration = Duration(milliseconds: 180);
-
-const wideLayoutBreakpoint = 880.0;
-const dashboardMaxWidth = 720.0;
-const desktopPageHorizontalPadding = 32.0;
-const mobilePageHorizontalPadding = 16.0;
-const pageTopPadding = 12.0;
-// Keep the page flowing behind the floating navigation instead of ending in a
-// large empty strip. The navigation remains readable because it paints its own
-// Material surface.
-const pageBottomPadding = 24.0;
 
 const scheduleStorageKey = 'timetab.schedule.items';
 const darkModeStorageKey = 'timetab.settings.darkMode';
@@ -108,3 +86,6 @@ String reminderOptionLabel(int minutesBefore) {
   }
   return '$minutesBefore minutes before';
 }
+
+/// "1 class" or "3 classes".
+String classCount(int count) => count == 1 ? '1 class' : '$count classes';

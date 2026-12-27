@@ -2,6 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../constants.dart';
 import '../models/term_settings.dart';
+import '../widgets/bar_title.dart';
+import '../widgets/clear_button.dart';
+import '../widgets/group.dart';
+import '../widgets/leave_guard.dart';
+import '../widgets/line_icon.dart';
+import '../widgets/page_padding.dart';
+import '../widgets/row_icon.dart';
+import '../widgets/section_title.dart';
 
 String formatDate(DateTime date) =>
     '${weekdayShortNames[date.weekday - 1]}, '
@@ -76,131 +84,107 @@ class _TermSettingsPageState extends State<TermSettingsPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final muted = theme.textTheme.bodyMedium?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
     final holidays = _term.holidays.toList()..sort();
-    final muted = colors.onSurface.withValues(alpha: 0.62);
+    final padding = pagePadding(context, top: 8);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Term & holidays'),
-        actions: [
-          TextButton(
-            onPressed: _datesInvalid ? null : _save,
-            child: const Text('Save'),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-        children: [
-          Text(
-            'Classes only happen between the term dates and skip holidays. '
-            'Reminders follow the same rules. Leave the dates empty if your '
-            'classes repeat every week with no end.',
-            style: theme.textTheme.bodyMedium?.copyWith(color: muted),
-          ),
-          const SizedBox(height: 20),
-          _SectionTitle('Term dates'),
-          Card(
-            margin: EdgeInsets.zero,
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: [
-                _DateTile(
-                  icon: Icons.play_circle_outline,
-                  label: 'First day',
-                  value: _term.startDate,
-                  onTap: _pickStart,
-                  onClear: () => setState(
-                    () => _term = _term.copyWith(clearStartDate: true),
-                  ),
-                ),
-                const Divider(height: 1),
-                _DateTile(
-                  icon: Icons.flag_outlined,
-                  label: 'Last day',
-                  value: _term.endDate,
-                  onTap: _pickEnd,
-                  onClear: () => setState(
-                    () => _term = _term.copyWith(clearEndDate: true),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (_datesInvalid) ...[
-            const SizedBox(height: 8),
-            Text(
-              'The last day must be after the first day.',
-              style: theme.textTheme.bodySmall?.copyWith(color: colors.error),
-            ),
-          ],
-          const SizedBox(height: 8),
-          Text(
-            'Week A / Week B classes alternate starting from the first day '
-            '(the first week is Week A).',
-            style: theme.textTheme.bodySmall?.copyWith(color: muted),
-          ),
-          const SizedBox(height: 24),
-          Row(
+    return LeaveGuard(
+      changed: _term != widget.initial,
+      child: Scaffold(
+        appBar: AppBar(title: const BarTitle('Term & holidays')),
+        body: SafeArea(
+          child: Column(
             children: [
-              Expanded(child: _SectionTitle('Holidays')),
-              TextButton.icon(
-                onPressed: _addHoliday,
-                icon: const Icon(Icons.add),
-                label: const Text('Add holiday'),
+              Expanded(
+                child: ListView(
+                  padding: padding,
+                  children: [
+                    Text(
+                      'You only have classes and reminders between these '
+                      'days. Leave them empty if your classes never end.',
+                      style: muted,
+                    ),
+                    const SectionTitle('Term dates', top: 20),
+                    Group(
+                      children: [
+                        _DateTile(
+                          icon: Glyph.calendar,
+                          label: 'First day',
+                          value: _term.startDate,
+                          onTap: _pickStart,
+                          onClear: () => setState(
+                            () => _term = _term.copyWith(clearStartDate: true),
+                          ),
+                        ),
+                        _DateTile(
+                          icon: Glyph.flag,
+                          label: 'Last day',
+                          value: _term.endDate,
+                          onTap: _pickEnd,
+                          onClear: () => setState(
+                            () => _term = _term.copyWith(clearEndDate: true),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (_datesInvalid)
+                      Text(
+                        'The last day must be after the first day.',
+                        style: TextStyle(color: colors.error),
+                      )
+                    else
+                      Text('The first week is Week A.', style: muted),
+                    const SectionTitle('Holidays'),
+                    if (holidays.isEmpty)
+                      Text(
+                        'Add days with no classes, like breaks or school '
+                        'events.',
+                        style: muted,
+                      )
+                    else
+                      Group(
+                        children: [
+                          for (final day in holidays)
+                            ListTile(
+                              contentPadding: const EdgeInsets.only(
+                                left: 16,
+                                right: 8,
+                              ),
+                              leading: const RowIcon(Glyph.sun),
+                              title: Text(formatDate(day)),
+                              trailing: ClearButton(
+                                tooltip: 'Remove holiday',
+                                onPressed: () => setState(
+                                  () => _term = _term.copyWith(
+                                    holidays: {..._term.holidays}..remove(day),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    const SizedBox(height: 12),
+                    TextButton.icon(
+                      onPressed: _addHoliday,
+                      icon: const LineIcon(Glyph.plus, size: 18),
+                      label: const Text('Add holiday'),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: padding.copyWith(bottom: 12),
+                child: FilledButton(
+                  onPressed: _datesInvalid ? null : _save,
+                  child: const Text('Save'),
+                ),
               ),
             ],
           ),
-          if (holidays.isEmpty)
-            Text(
-              'No holidays yet. Add days with no classes, like breaks or '
-              'school events.',
-              style: theme.textTheme.bodyMedium?.copyWith(color: muted),
-            )
-          else
-            Card(
-              margin: EdgeInsets.zero,
-              clipBehavior: Clip.antiAlias,
-              child: Column(
-                children: [
-                  for (final day in holidays)
-                    ListTile(
-                      leading: const Icon(Icons.beach_access_outlined),
-                      title: Text(formatDate(day)),
-                      trailing: IconButton(
-                        tooltip: 'Remove holiday',
-                        icon: const Icon(Icons.close),
-                        onPressed: () => setState(
-                          () => _term = _term.copyWith(
-                            holidays: {..._term.holidays}..remove(day),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Text(
-        text,
-        style: Theme.of(
-          context,
-        ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+        ),
       ),
     );
   }
@@ -215,7 +199,7 @@ class _DateTile extends StatelessWidget {
     required this.onClear,
   });
 
-  final IconData icon;
+  final Glyph icon;
   final String label;
   final DateTime? value;
   final VoidCallback onTap;
@@ -225,15 +209,15 @@ class _DateTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final date = value;
     return ListTile(
-      leading: Icon(icon),
+      contentPadding: EdgeInsets.only(left: 16, right: date == null ? 16 : 8),
+      leading: RowIcon(icon),
       title: Text(label),
       subtitle: Text(date == null ? 'Not set' : formatDate(date)),
       onTap: onTap,
       trailing: date == null
-          ? const Icon(Icons.edit_calendar_outlined)
-          : IconButton(
-              tooltip: 'Clear $label',
-              icon: const Icon(Icons.close),
+          ? const LineIcon(Glyph.chevronRight, size: 20)
+          : ClearButton(
+              tooltip: 'Clear ${label.toLowerCase()}',
               onPressed: onClear,
             ),
     );

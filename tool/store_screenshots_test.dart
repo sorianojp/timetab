@@ -6,6 +6,7 @@
 // Not part of the normal test run (it lives outside test/).
 // ignore_for_file: invalid_use_of_visible_for_testing_member
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,6 +16,8 @@ import 'package:timetab/main.dart';
 import 'package:timetab/models/schedule_item.dart';
 import 'package:timetab/screens/scan_schedule_page.dart';
 import 'package:timetab/services/schedule_ocr_service.dart';
+
+import 'plain_png.dart';
 
 const _sizes = {
   // Google Play phone screenshot, 9:16.
@@ -35,9 +38,11 @@ class _FakeOcr extends ScheduleOcrService {
 }
 
 Future<void> _loadFonts() async {
-  final jakarta = FontLoader('Plus Jakarta Sans Variable')
-    ..addFont(rootBundle.load('assets/fonts/PlusJakartaSans-Variable.ttf'));
-  await jakarta.load();
+  final font = FontLoader('GoogleSans');
+  for (final weight in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
+    font.addFont(rootBundle.load('assets/fonts/GoogleSans-$weight.ttf'));
+  }
+  await font.load();
   final flutterRoot =
       Platform.environment['FLUTTER_ROOT'] ??
       File(
@@ -79,6 +84,19 @@ String _demoItems() {
 }
 
 void main() {
+  tearDownAll(() async {
+    if (!autoUpdateGoldenFiles) return;
+    for (final platform in _sizes.keys) {
+      for (final file in Directory('store/screenshots/$platform').listSync()) {
+        if (!file.path.endsWith('.png')) continue;
+        final codec = await ui.instantiateImageCodec(
+          File(file.path).readAsBytesSync(),
+        );
+        await writePlainPng(file.path, (await codec.getNextFrame()).image);
+      }
+    }
+  });
+
   for (final MapEntry(key: platform, value: size) in _sizes.entries) {
     testWidgets('store screenshots ($platform)', (tester) async {
       await _loadFonts();
@@ -89,7 +107,8 @@ void main() {
         'timetab.profile.studentName': 'Alex',
         'timetab.schedule.items': _demoItems(),
         'timetab.term':
-            '{"startDate":"2026-08-17","endDate":"2026-12-18","holidays":[]}',
+            // No last day, so there are classes whenever this runs.
+            '{"startDate":"2026-08-17","holidays":[]}',
       });
 
       Future<void> shot(String name) => expectLater(
@@ -101,13 +120,13 @@ void main() {
       await tester.pumpAndSettle();
       await shot('1_dashboard');
 
-      await tester.tap(find.text('List'));
+      await tester.tap(find.text('Classes'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Wed'));
       await tester.pumpAndSettle();
       await shot('2_list');
 
-      await tester.tap(find.text('Grid'));
+      await tester.tap(find.text('Week'));
       await tester.pumpAndSettle();
       await shot('3_grid');
 
@@ -128,7 +147,9 @@ void main() {
       navigator.pop();
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip('More options'));
+      await tester.tap(find.text('Today'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Settings'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Share as image'));
       await tester.pumpAndSettle();

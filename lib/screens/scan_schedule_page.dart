@@ -7,7 +7,18 @@ import '../models/schedule_item.dart';
 import '../services/schedule_ocr_service.dart';
 import '../utils/schedule_text_parser.dart';
 import '../utils/schedule_utils.dart';
-import '../widgets/schedule_editor_sheet.dart';
+import '../widgets/bar_title.dart';
+import '../widgets/buddy.dart';
+import '../widgets/empty_message.dart';
+import '../widgets/group.dart';
+import '../widgets/line_icon.dart';
+import '../widgets/page_padding.dart';
+import '../widgets/reminder_sheet.dart';
+import '../widgets/row_icon.dart';
+import '../widgets/section_title.dart';
+import '../widgets/subject_picture.dart';
+import '../widgets/tip_card.dart';
+import 'schedule_editor_page.dart';
 
 /// Runs OCR on a schedule photo and lets the user review the detected classes
 /// before importing them. Pops with the list of [ScheduleItem]s to add.
@@ -168,130 +179,149 @@ class _ScanSchedulePageState extends State<ScanSchedulePage> {
     ]);
   }
 
+  Future<void> _pickReminder() async {
+    final picked = await showReminderSheet(
+      context,
+      title: 'Remind me',
+      chosen: _reminderMinutesBefore,
+    );
+    if (picked != null) {
+      setState(() => _reminderMinutesBefore = picked);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final selectedCount = _selectedIds.length;
-
+    final padding = pagePadding(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Scan schedule')),
-      body: _buildBody(context),
-      bottomNavigationBar: _loading || _items.isEmpty
-          ? null
-          : SafeArea(
-              minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: FilledButton.icon(
-                onPressed: selectedCount == 0 ? null : _import,
-                icon: const Icon(Icons.download_done_outlined),
-                label: Text(
-                  selectedCount == 1
-                      ? 'Import 1 class'
-                      : 'Import $selectedCount classes',
+      appBar: AppBar(title: const BarTitle('Scan schedule')),
+      body: SafeArea(
+        child: _loading
+            ? const Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Buddy(),
+                    SizedBox(height: 20),
+                    CircularProgressIndicator(),
+                    SizedBox(height: 16),
+                    Text('Reading your schedule...'),
+                  ],
                 ),
+              )
+            : Column(
+                children: [
+                  Expanded(
+                    child: ListView(
+                      padding: padding,
+                      children: [
+                        ..._buildResult(),
+                        if (_rows.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          _buildText(),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (_items.isNotEmpty)
+                    Padding(
+                      padding: padding.copyWith(top: 8, bottom: 12),
+                      child: FilledButton(
+                        onPressed: _selectedIds.isEmpty ? null : _import,
+                        child: Text(
+                          _selectedIds.isEmpty
+                              ? 'Choose a class to add'
+                              : 'Add ${classCount(_selectedIds.length)}',
+                        ),
+                      ),
+                    ),
+                ],
               ),
-            ),
+      ),
     );
   }
 
-  Widget _buildBody(BuildContext context) {
-    final theme = Theme.of(context);
-
-    if (_loading) {
-      return const Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircularProgressIndicator(),
-            SizedBox(height: 16),
-            Text('Reading your schedule...'),
-          ],
-        ),
-      );
+  List<Widget> _buildResult() {
+    if (_error case final error?) {
+      return [
+        EmptyMessage(title: error, body: 'Try again with another photo.'),
+      ];
     }
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      children: [
-        if (_error != null)
-          _MessageCard(icon: Icons.error_outline, message: _error!)
-        else if (_items.isEmpty)
-          const _MessageCard(
-            icon: Icons.search_off_outlined,
-            message:
-                'No classes were found. Make sure each class shows a day '
-                '(e.g. Mon or MWF) and a time range (e.g. 8:00-9:30 AM), '
-                'and that the photo is sharp and well lit.',
-          )
-        else ...[
-          Text(
-            'Review the classes found in your photo. Tap a class to fix '
-            'anything that was read incorrectly.',
-            style: theme.textTheme.bodyMedium,
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<int>(
-            isExpanded: true,
-            initialValue: _reminderMinutesBefore,
-            decoration: const InputDecoration(
-              labelText: 'Reminder for imported classes',
-              prefixIcon: Icon(Icons.notifications_outlined),
-            ),
-            items: [
-              for (final minutesBefore in reminderMinuteOptions)
-                DropdownMenuItem(
-                  value: minutesBefore,
-                  child: Text(reminderOptionLabel(minutesBefore)),
-                ),
-            ],
-            onChanged: (value) {
-              if (value != null) {
-                setState(() => _reminderMinutesBefore = value);
-              }
-            },
-          ),
-          const SizedBox(height: 12),
-          for (var i = 0; i < _items.length; i++)
+    if (_items.isEmpty) {
+      return const [
+        EmptyMessage(
+          title: 'No classes found',
+          body:
+              'Each class needs a day (like Mon or MWF) and a time (like '
+              '8:00-9:30 AM). Use a sharp photo with good light.',
+        ),
+      ];
+    }
+    return [
+      TipCard(
+        title: 'I found ${classCount(_items.length)}!',
+        body: 'Tap one to fix what I read wrong.',
+      ),
+      const SizedBox(height: 12),
+      Group(
+        children: [
+          for (final (i, item) in _items.indexed)
             _ScannedClassTile(
-              item: _items[i],
-              selected: _selectedIds.contains(_items[i].id),
-              duplicate: _duplicateIds.contains(_items[i].id),
-              clashes: _duplicateIds.contains(_items[i].id)
+              item: item,
+              selected: _selectedIds.contains(item.id),
+              duplicate: _duplicateIds.contains(item.id),
+              clashes: _duplicateIds.contains(item.id)
                   ? const []
                   : clashingItems(
                       others: widget.existingItems,
-                      dayIndex: _items[i].dayIndex,
-                      startMinute: _items[i].startMinute,
-                      endMinute: _items[i].endMinute,
+                      dayIndex: item.dayIndex,
+                      startMinute: item.startMinute,
+                      endMinute: item.endMinute,
                     ),
               onSelectedChanged: (selected) => setState(() {
                 if (selected) {
-                  _selectedIds.add(_items[i].id);
+                  _selectedIds.add(item.id);
                 } else {
-                  _selectedIds.remove(_items[i].id);
+                  _selectedIds.remove(item.id);
                 }
               }),
               onTap: () => _editItem(i),
             ),
         ],
-        if (_rows.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Card(
-            margin: EdgeInsets.zero,
-            clipBehavior: Clip.antiAlias,
-            child: ExpansionTile(
-              leading: const Icon(Icons.text_snippet_outlined),
-              title: const Text('Recognized text'),
-              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              expandedCrossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SelectableText(
-                  _rows.join('\n'),
-                  style: theme.textTheme.bodySmall,
-                ),
-              ],
-            ),
+      ),
+      const SectionTitle('For all of them', top: 24),
+      Group(
+        children: [
+          ListTile(
+            leading: const RowIcon(Glyph.bell),
+            title: const Text('Reminder'),
+            subtitle: Text(reminderOptionLabel(_reminderMinutesBefore)),
+            trailing: const LineIcon(Glyph.chevronRight, size: 20),
+            onTap: _pickReminder,
           ),
         ],
-      ],
+      ),
+    ];
+  }
+
+  /// What was read from the photo, to check when a class is missing.
+  Widget _buildText() {
+    final theme = Theme.of(context);
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        shape: const Border(),
+        iconColor: theme.colorScheme.onSurfaceVariant,
+        textColor: theme.colorScheme.onSurface,
+        leading: const RowIcon(Glyph.scan),
+        title: const Text('Text in the photo'),
+        trailing: const LineIcon(Glyph.chevronDown, size: 20),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SelectableText(_rows.join('\n'), style: theme.textTheme.bodySmall),
+        ],
+      ),
     );
   }
 }
@@ -316,82 +346,34 @@ class _ScannedClassTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final details = [
-      '${weekdayShortNames[item.dayIndex]} · ${item.timeRange}',
+    final where = [
       if (item.room.isNotEmpty) item.room,
       if (item.instructor.isNotEmpty) item.instructor,
-    ].join('\n');
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        onTap: onTap,
-        contentPadding: const EdgeInsets.fromLTRB(4, 4, 12, 4),
-        leading: Checkbox(
+    ].join(' · ');
+    return ListTile(
+      onTap: onTap,
+      contentPadding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+      leading: SubjectPicture(title: item.title, color: item.color),
+      title: Text(item.title),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('${weekdayShortNames[item.dayIndex]}, ${item.timeRange}'),
+          if (where.isNotEmpty) Text(where),
+          if (duplicate)
+            const Text('Already in your timetable')
+          else if (clashes.isNotEmpty)
+            Text(
+              'Clashes with ${clashes.first.title}',
+              style: TextStyle(color: colors.error),
+            ),
+        ],
+      ),
+      trailing: Semantics(
+        label: 'Add ${item.title}',
+        child: Checkbox(
           value: selected,
           onChanged: (value) => onSelectedChanged(value ?? false),
-        ),
-        title: Row(
-          children: [
-            Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(
-                color: item.color,
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                item.title,
-                style: const TextStyle(fontWeight: FontWeight.w800),
-              ),
-            ),
-          ],
-        ),
-        subtitle: Text.rich(
-          TextSpan(
-            text: details,
-            children: [
-              if (duplicate)
-                const TextSpan(text: '\nAlready in your timetable')
-              else if (clashes.isNotEmpty)
-                TextSpan(
-                  text: '\nClashes with ${clashes.first.title}',
-                  style: TextStyle(
-                    color: colors.error,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-            ],
-          ),
-        ),
-        trailing: Icon(Icons.edit_outlined, color: colors.onSurfaceVariant),
-      ),
-    );
-  }
-}
-
-class _MessageCard extends StatelessWidget {
-  const _MessageCard({required this.icon, required this.message});
-
-  final IconData icon;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon),
-            const SizedBox(width: 12),
-            Expanded(child: Text(message)),
-          ],
         ),
       ),
     );

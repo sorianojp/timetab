@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -9,30 +8,42 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../constants.dart';
 import '../models/schedule_item.dart';
 import '../models/term_settings.dart';
+import '../services/class_alarm_service.dart';
 import '../services/class_reminder_service.dart';
 import '../services/home_widget_service.dart';
 import '../services/schedule_ocr_service.dart';
 import '../services/timetable_backup.dart';
 import '../utils/schedule_utils.dart';
+import '../widgets/ask_sheet.dart';
+import '../widgets/bar_title.dart';
+import '../widgets/bottom_bar.dart';
+import '../widgets/class_sheet.dart';
+import '../widgets/line_icon.dart';
+import '../widgets/name_sheet.dart';
+import '../widgets/new_button.dart';
 import '../widgets/overview_column.dart';
-import '../widgets/schedule_editor_sheet.dart';
+import '../widgets/page_padding.dart';
+import '../widgets/photo_sheet.dart';
+import '../widgets/reminder_sheet.dart';
 import '../widgets/schedule_grid_page.dart';
 import '../widgets/schedule_list_page.dart';
+import 'schedule_editor_page.dart';
 import 'scan_schedule_page.dart';
+import 'settings_page.dart';
 import 'share_timetable_page.dart';
 import 'term_settings_page.dart';
+
+const addClassButtonKey = ValueKey('add-class-button');
 
 class TimetableHomePage extends StatefulWidget {
   const TimetableHomePage({
     super.key,
     required this.studentName,
-    required this.darkMode,
     required this.onDarkModeChanged,
     required this.onStudentNameChanged,
   });
 
   final String studentName;
-  final bool darkMode;
   final ValueChanged<bool> onDarkModeChanged;
   final Future<bool> Function(String name) onStudentNameChanged;
 
@@ -55,6 +66,20 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
   Timer? _highlightTimer;
   StreamSubscription<String>? _reminderTapSubscription;
   bool _canPinWidget = false;
+  late String _studentName = widget.studentName;
+
+  /// The tabs that were opened. The others are not built yet.
+  final Set<int> _openedPages = {0};
+  final _scrolls = [ScrollController(), ScrollController()];
+
+  /// Tells the settings, which are a page of their own, that something changed.
+  final _changes = ValueNotifier(0);
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _changes.value++;
+  }
 
   @override
   void initState() {
@@ -86,18 +111,15 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
     _clockTimer?.cancel();
     _highlightTimer?.cancel();
     _reminderTapSubscription?.cancel();
+    _changes.dispose();
+    for (final scroll in _scrolls) {
+      scroll.dispose();
+    }
     super.dispose();
   }
 
   static int _defaultDayIndex() {
     return currentSchoolDayIndex();
-  }
-
-  List<ScheduleItem> get _selectedDayItems {
-    final selectedItems =
-        _items.where((item) => item.dayIndex == _selectedDayIndex).toList()
-          ..sort((a, b) => a.startMinute.compareTo(b.startMinute));
-    return selectedItems;
   }
 
   int get _todayIndex => _defaultDayIndex();
@@ -109,11 +131,6 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
       ..sort((a, b) => a.startMinute.compareTo(b.startMinute));
     return items;
   }
-
-  int get _weeklyClassCount => _items.length;
-
-  int get _weeklyMinutes =>
-      _items.fold(0, (total, item) => total + item.durationMinutes);
 
   Set<String> get _conflictingIds => conflictingItemIds(_items);
 
@@ -135,6 +152,7 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
     _highlightTimer?.cancel();
     setState(() {
       _selectedPageIndex = 1;
+      _openedPages.add(1);
       _selectedDayIndex = _items[index].dayIndex;
       _highlightedItemId = itemId;
     });
@@ -229,7 +247,7 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
       final encodedItems = jsonEncode(
         _items.map((item) => item.toJson()).toList(),
       );
-      return preferences.setString(scheduleStorageKey, encodedItems);
+      return await preferences.setString(scheduleStorageKey, encodedItems);
     } catch (_) {
       return false;
     }
@@ -238,22 +256,47 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
   Future<bool> _saveTerm() async {
     try {
       final preferences = await SharedPreferences.getInstance();
-      return preferences.setString(termStorageKey, jsonEncode(_term.toJson()));
+      return await preferences.setString(
+        termStorageKey,
+        jsonEncode(_term.toJson()),
+      );
     } catch (_) {
       return false;
     }
   }
 
-  void _showSaveError() {
+  void _showSaveError() =>
+      _say('Could not save your timetable on this device.');
+
+  /// Shows a short message above the bottom bar.
+  void _say(String text, {VoidCallback? undo}) {
     if (!mounted) {
       return;
     }
-
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Could not save your timetable on this device.'),
+      SnackBar(
+        content: Text(text),
+        persist: false,
+        action: undo == null
+            ? null
+            : SnackBarAction(label: 'Undo', onPressed: undo),
       ),
     );
+  }
+
+  /// Shows everything about a class, with buttons to edit or delete it.
+  Future<void> _openItem(ScheduleItem item) async {
+    final action = await showClassSheet(context, item);
+    if (!mounted) {
+      return;
+    }
+    switch (action) {
+      case ClassAction.edit:
+        await _openEditor(item: item);
+      case ClassAction.delete:
+        _deleteItem(item);
+      case null:
+    }
   }
 
   Future<void> _openEditor({
@@ -304,94 +347,29 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
     }
     await _syncAllReminders(
       prompt: savedItems.any((saved) => saved.reminderMinutesBefore > 0),
+      newAlarm:
+          savedItems.any(ClassAlarmService.ringsFor) &&
+          (item == null || !ClassAlarmService.ringsFor(item)),
     );
     if (item == null && savedItems.length > 1 && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Added ${savedItems.length} classes')),
-      );
+      _say('Added ${savedItems.length} classes');
     }
   }
 
   Future<void> _changeName() async {
-    final controller = TextEditingController(text: widget.studentName);
-    final formKey = GlobalKey<FormState>();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (context) {
-        void submit() {
-          if (formKey.currentState!.validate()) {
-            Navigator.of(context).pop(controller.text.trim());
-          }
-        }
-
-        return AlertDialog(
-          title: const Text('Your name'),
-          content: Form(
-            key: formKey,
-            child: TextFormField(
-              controller: controller,
-              autofocus: true,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(labelText: 'Name'),
-              validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Please enter your name'
-                  : null,
-              onFieldSubmitted: (_) => submit(),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(onPressed: submit, child: const Text('Save')),
-          ],
-        );
-      },
-    );
-    controller.dispose();
-    if (name == null || name == widget.studentName) {
+    final name = await showNameSheet(context, _studentName);
+    if (name == null || name == _studentName) {
       return;
     }
-    final saved = await widget.onStudentNameChanged(name);
-    if (!saved) {
+    if (!await widget.onStudentNameChanged(name)) {
       _showSaveError();
+    } else if (mounted) {
+      setState(() => _studentName = name);
     }
   }
 
   Future<void> _scanSchedule() async {
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      useSafeArea: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const ListTile(
-              title: Text(
-                'Scan a schedule',
-                style: TextStyle(fontWeight: FontWeight.w800),
-              ),
-              subtitle: Text(
-                'Take or choose a photo of your class schedule or '
-                'registration form.',
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_camera_outlined),
-              title: const Text('Take a photo'),
-              onTap: () => Navigator.of(context).pop(ImageSource.camera),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('Choose from gallery'),
-              onTap: () => Navigator.of(context).pop(ImageSource.gallery),
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
-    );
+    final source = await showPhotoSheet(context);
     if (source == null || !mounted) {
       return;
     }
@@ -400,13 +378,7 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
     try {
       image = await ImagePicker().pickImage(source: source);
     } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not open the camera or photo library.'),
-          ),
-        );
-      }
+      _say('Could not open the camera or photo library.');
       return;
     }
     if (image == null || !mounted) {
@@ -438,25 +410,19 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
     await _syncAllReminders(
       prompt: imported.any((item) => item.reminderMinutesBefore > 0),
     );
-    if (!mounted) {
-      return;
-    }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          imported.length == 1
-              ? 'Imported 1 class'
-              : 'Imported ${imported.length} classes',
-        ),
-      ),
-    );
+    _say('Added ${classCount(imported.length)}');
   }
 
   /// Rebuilds every reminder from the timetable and reports problems with a
   /// single message. Set [prompt] when the user just turned a reminder on, so
   /// notification permission is requested; otherwise this never prompts.
+  /// Set [newAlarm] when a class was just given an alarm, so what an alarm
+  /// needs is asked for as well.
   /// Returns true when nothing went wrong.
-  Future<bool> _syncAllReminders({bool prompt = false}) async {
+  Future<bool> _syncAllReminders({
+    bool prompt = false,
+    bool newAlarm = false,
+  }) async {
     // Every timetable change comes through here, so keep the home screen
     // widget in step too.
     unawaited(NextClassWidgetService.update(List.of(_items), term: _term));
@@ -478,15 +444,38 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
       _ => null,
     };
     if (message != null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      _say(message);
       return false;
     }
-    if (result == ReminderSyncResult.scheduledInexact) {
+    final onTime = result != ReminderSyncResult.scheduledInexact;
+    if (newAlarm && !(onTime && await ClassAlarmService.canFillScreen())) {
+      await _askForAlarm();
+    } else if (!onTime) {
       await _maybeAskForExactAlarms();
     }
     return true;
+  }
+
+  /// An alarm needs more from the phone than a notification does.
+  Future<void> _askForAlarm() async {
+    if (!mounted) {
+      return;
+    }
+    final allow = await askSheet(
+      context,
+      title: 'Let the alarm ring on time',
+      body:
+          'Your phone will ask to allow alarms for TimeTab. Without that, the '
+          'alarm may ring late, or not fill the screen when the phone is '
+          'locked.',
+      answer: ('Allow', true),
+      others: [('Not now', false)],
+    );
+    if (allow != true) {
+      return;
+    }
+    await ClassReminderService.instance.requestAlarm();
+    await _syncAllReminders();
   }
 
   /// Android may delay reminders unless "Alarms & reminders" is allowed.
@@ -501,27 +490,15 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
       return;
     }
 
-    final allow = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        icon: const Icon(Icons.alarm_on_outlined),
-        title: const Text('Get reminders on time'),
-        content: const Text(
+    final allow = await askSheet(
+      context,
+      title: 'Get reminders on time',
+      body:
           'To save battery, Android can deliver class reminders up to an '
           'hour late. Allow "Alarms & reminders" for TimeTab so they '
           'arrive exactly when you set them.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Not now'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Allow'),
-          ),
-        ],
-      ),
+      answer: ('Allow', true),
+      others: [('Not now', false)],
     );
     if (allow != true) {
       return;
@@ -546,11 +523,7 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
             : box.localToGlobal(Offset.zero) & box.size,
       );
     } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not create the backup file.')),
-        );
-      }
+      _say('Could not create the backup file.');
     }
   }
 
@@ -559,11 +532,7 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
     try {
       text = await pickBackupText();
     } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not open that file.')),
-        );
-      }
+      _say('Could not open that file.');
       return;
     }
     if (text == null || !mounted) {
@@ -577,61 +546,43 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
       restored = contents.items;
       restoredTerm = contents.term;
     } on FormatException catch (error) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(error.message)));
+      _say(error.message);
       return;
     }
     if (restored.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('That backup has no classes in it.')),
-      );
+      _say('That backup has no classes in it.');
       return;
     }
 
-    final count = restored.length == 1
-        ? '1 class'
-        : '${restored.length} classes';
-    final mode = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        icon: const Icon(Icons.restore_outlined),
-        title: Text('Restore $count?'),
-        content: Text(
-          _items.isEmpty
-              ? 'The classes from this backup will be added to your timetable.'
-              : 'Replace your current ${_items.length} classes with the '
-                    'backup, or add the backup to what you have.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          if (_items.isNotEmpty)
-            OutlinedButton(
-              onPressed: () => Navigator.of(context).pop('add'),
-              child: const Text('Add'),
-            ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop('replace'),
-            child: Text(_items.isEmpty ? 'Restore' : 'Replace'),
-          ),
-        ],
-      ),
-    );
-    if (mode == null || !mounted) {
+    final count = classCount(restored.length);
+    final mode = _items.isEmpty
+        ? await askSheet(
+            context,
+            title: 'Restore $count?',
+            body: 'They will be added to your timetable.',
+            answer: ('Restore', 'replace'),
+            others: [('Cancel', 'cancel')],
+          )
+        : await askSheet(
+            context,
+            title: 'Restore $count?',
+            body:
+                'Add them to what you have, or replace your '
+                '${classCount(_items.length)} with the backup.',
+            answer: ('Add', 'add'),
+            others: [('Replace', 'replace'), ('Cancel', 'cancel')],
+            danger: 'replace',
+          );
+    if (mode == null || mode == 'cancel' || !mounted) {
       return;
     }
 
     final previous = List<ScheduleItem>.of(_items);
     final previousTerm = _term;
     // Take the backup's term dates when replacing, or when none are set yet.
-    final backupTerm = restoredTerm;
-    if (backupTerm != null && (mode == 'replace' || _term.isEmpty)) {
-      setState(() => _term = backupTerm);
-      await _saveTerm();
-    }
+    final nextTerm = mode == 'replace' || _term.isEmpty
+        ? restoredTerm ?? _term
+        : _term;
     final List<ScheduleItem> next;
     if (mode == 'replace') {
       next = restored;
@@ -650,48 +601,58 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
     }
     final added = next.length - (mode == 'replace' ? 0 : previous.length);
 
-    await _replaceAllItems(next);
-    if (!mounted) {
+    if (!await _replaceTimetable(next, nextTerm) || !mounted) {
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          mode == 'replace'
-              ? 'Restored $count'
-              : added == 0
-              ? 'Everything in the backup is already in your timetable'
-              : 'Added ${added == 1 ? '1 class' : '$added classes'} from backup',
-        ),
-        action: SnackBarAction(
-          label: 'Undo',
-          onPressed: () async {
-            if (_term != previousTerm) {
-              setState(() => _term = previousTerm);
-              await _saveTerm();
-            }
-            await _replaceAllItems(previous);
-          },
-        ),
-      ),
+    _say(
+      mode == 'replace'
+          ? 'Restored $count'
+          : added == 0
+          ? 'Everything in the backup is already in your timetable'
+          : 'Added ${classCount(added)} from backup',
+      undo: () => _replaceTimetable(previous, previousTerm),
     );
   }
 
-  /// Swaps the whole timetable, saves it, and rebuilds every reminder.
-  Future<void> _replaceAllItems(List<ScheduleItem> items) async {
-    setState(() {
+  /// Swaps the whole timetable and term, saves them, and rebuilds every
+  /// reminder. If either cannot be saved, puts the old timetable back, shows
+  /// an error, and returns false.
+  Future<bool> _replaceTimetable(
+    List<ScheduleItem> items,
+    TermSettings term,
+  ) async {
+    final previousItems = List<ScheduleItem>.of(_items);
+    final previousTerm = _term;
+    void apply(List<ScheduleItem> items, TermSettings term) {
       _items
         ..clear()
         ..addAll(items);
+      _term = term;
       _localChangeVersion++;
-    });
-    if (!await _saveItems()) {
+    }
+
+    setState(() => apply(items, term));
+    final termChanged = term != previousTerm;
+    final saved = (!termChanged || await _saveTerm()) && await _saveItems();
+    if (!saved) {
+      apply(previousItems, previousTerm);
+      if (mounted) {
+        setState(() {});
+      }
+      if (termChanged) {
+        // The new term may have been saved before the classes failed.
+        await _saveTerm();
+      }
       _showSaveError();
-      return;
+      return false;
     }
     await _syncAllReminders(
       prompt: items.any((item) => item.reminderMinutesBefore > 0),
+      newAlarm:
+          items.any(ClassAlarmService.ringsFor) &&
+          !previousItems.any(ClassAlarmService.ringsFor),
     );
+    return true;
   }
 
   Future<void> _editTerm() async {
@@ -708,9 +669,7 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
     }
     await _syncAllReminders();
     if (mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Term settings saved')));
+      _say('Term settings saved');
     }
   }
 
@@ -719,38 +678,26 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
       MaterialPageRoute(
         builder: (context) => ShareTimetablePage(
           items: List.unmodifiable(_items),
-          studentName: widget.studentName,
+          studentName: _studentName,
         ),
       ),
     );
+  }
+
+  /// The reminder that all classes have, or null when they are different.
+  int? get _sharedReminder {
+    final reminders = {for (final item in _items) item.reminderMinutesBefore};
+    return reminders.length == 1 ? reminders.single : null;
   }
 
   Future<void> _setReminderForAllClasses() async {
     if (_items.isEmpty) {
       return;
     }
-    final current = _items.first.reminderMinutesBefore;
-    final allSame = _items.every(
-      (item) => item.reminderMinutesBefore == current,
-    );
-    final choice = await showDialog<int>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('Reminders for all classes'),
-        children: [
-          for (final minutesBefore in reminderMinuteOptions)
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(context).pop(minutesBefore),
-              child: Row(
-                children: [
-                  Expanded(child: Text(reminderOptionLabel(minutesBefore))),
-                  if (allSame && minutesBefore == current)
-                    const Icon(Icons.check, size: 20),
-                ],
-              ),
-            ),
-        ],
-      ),
+    final choice = await showReminderSheet(
+      context,
+      title: 'Reminders for all classes',
+      chosen: _sharedReminder,
     );
     if (choice == null || !mounted) {
       return;
@@ -770,14 +717,10 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
     if (!ok || !mounted) {
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          choice == 0
-              ? 'Reminders turned off for all classes'
-              : 'Reminders set to ${reminderOptionLabel(choice)} for all classes',
-        ),
-      ),
+    _say(
+      choice == 0
+          ? 'Reminders turned off for all classes'
+          : 'Reminders set to ${reminderOptionLabel(choice)} for all classes',
     );
   }
 
@@ -793,391 +736,185 @@ class _TimetableHomePageState extends State<TimetableHomePage> {
     });
     _syncAllReminders();
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('${item.title} deleted'),
-        action: SnackBarAction(
-          label: 'Undo',
-          onPressed: () {
-            setState(() {
-              _items.add(item);
-              _localChangeVersion++;
-            });
-            _saveItems().then((savedLocally) {
-              if (!savedLocally) {
-                _showSaveError();
-              }
-            });
-            _syncAllReminders();
-          },
+    _say(
+      '${item.title} deleted',
+      undo: () {
+        setState(() {
+          _items.add(item);
+          _localChangeVersion++;
+        });
+        _saveItems().then((savedLocally) {
+          if (!savedLocally) {
+            _showSaveError();
+          }
+        });
+        _syncAllReminders();
+      },
+    );
+  }
+
+  void _openSettings() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => ListenableBuilder(
+          listenable: _changes,
+          builder: (context, _) => SettingsPage(
+            studentName: _studentName,
+            classes: _items.length,
+            reminders: switch (_sharedReminder) {
+              null => 'Not the same for every class',
+              final minutes => reminderOptionLabel(minutes),
+            },
+            term: _term,
+            onDarkMode: widget.onDarkModeChanged,
+            onName: _changeName,
+            onReminders: _setReminderForAllClasses,
+            onTerm: _editTerm,
+            onAddWidget: _canPinWidget ? NextClassWidgetService.pin : null,
+            onShare: _shareAsImage,
+            onBackup: _backUpTimetable,
+            onRestore: _restoreTimetable,
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildDashboardPage(EdgeInsets pagePadding, bool wide) {
-    return ListView(
-      padding: EdgeInsets.fromLTRB(
-        pagePadding.left,
-        pagePadding.top,
-        pagePadding.right,
-        pagePadding.bottom,
-      ),
-      children: [
-        Align(
-          alignment: Alignment.topLeft,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: wide ? dashboardMaxWidth : double.infinity,
-            ),
-            child: OverviewColumn(
-              studentName: widget.studentName,
-              allItems: _items,
-              term: _term,
-              todayItems: _todayItems,
-              conflictingIds: _conflictingIds,
-              weeklyClassCount: _weeklyClassCount,
-              weeklyMinutes: _weeklyMinutes,
-              now: _now,
-              onAddClass: () => _openEditor(dayIndex: _todayIndex),
-              onOpenItem: (item) => _openEditor(item: item),
-              onScanSchedule: ScheduleOcrService.isSupported
-                  ? _scanSchedule
-                  : null,
+  /// Opens a tab. The one that is already open goes back to its top.
+  void _openPage(int index) {
+    if (index == _selectedPageIndex) {
+      if (index < _scrolls.length && _scrolls[index].hasClients) {
+        _scrolls[index].animateTo(
+          0,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOutCubic,
+        );
+      }
+      return;
+    }
+    setState(() {
+      _selectedPageIndex = index;
+      _openedPages.add(index);
+    });
+  }
+
+  static const _tabs = <BottomTab>[
+    (icon: Glyph.sun, label: 'Today'),
+    (icon: Glyph.listed, label: 'Classes'),
+    (icon: Glyph.week, label: 'Week'),
+  ];
+
+  static String _greeting(int hour) => switch (hour) {
+    < 12 => 'Good morning',
+    < 18 => 'Good afternoon',
+    _ => 'Good evening',
+  };
+
+  PreferredSizeWidget _buildAppBar() {
+    if (_selectedPageIndex != 0) {
+      return AppBar(
+        title: BarTitle(_selectedPageIndex == 1 ? 'Your classes' : 'Your week'),
+        actions: [
+          NewClassButton(key: addClassButtonKey, onPressed: _openEditor),
+        ],
+      );
+    }
+    final theme = Theme.of(context);
+    return AppBar(
+      toolbarHeight: MediaQuery.textScalerOf(
+        context,
+      ).clamp(maxScaleFactor: 1.34).scale(68),
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${weekdayNames[_now.weekday - 1]}, '
+            '${monthShortNames[_now.month - 1]} ${_now.day}',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
+          BarTitle('${_greeting(_now.hour)}, $_studentName'),
+        ],
+      ),
+      actions: [
+        IconButton(
+          tooltip: 'Settings',
+          icon: const LineIcon(Glyph.gear),
+          onPressed: _openSettings,
         ),
+        const SizedBox(width: 4),
       ],
     );
   }
 
-  Widget _buildListPage(EdgeInsets pagePadding) {
-    return ScheduleListPage(
-      pagePadding: pagePadding,
+  Widget _buildPage(BuildContext context, int index) => switch (index) {
+    0 => ListView(
+      controller: _scrolls[0],
+      padding: tabPadding(context),
+      children: [
+        OverviewColumn(
+          allItems: _items,
+          term: _term,
+          todayItems: _todayItems,
+          conflictingIds: _conflictingIds,
+          now: _now,
+          onAddClass: () => _openEditor(dayIndex: _todayIndex),
+          onOpenItem: _openItem,
+          onOpenWeek: () => _openPage(2),
+          onShare: _shareAsImage,
+          onScanSchedule: ScheduleOcrService.isSupported ? _scanSchedule : null,
+        ),
+      ],
+    ),
+    1 => ScheduleListPage(
+      controller: _scrolls[1],
       selectedDayIndex: _selectedDayIndex,
-      items: _selectedDayItems,
       allItems: _items,
       term: _term,
       highlightedItemId: _highlightedItemId,
       conflictingIds: _conflictingIds,
       onDaySelected: (day) => setState(() => _selectedDayIndex = day),
-      onAddClass: () => _openEditor(),
-      onEdit: (item) => _openEditor(item: item),
+      onAddClass: _openEditor,
+      onOpenItem: _openItem,
       onDelete: _deleteItem,
-    );
-  }
-
-  Widget _buildGridPage(EdgeInsets pagePadding) {
-    return ScheduleGridPage(
-      pagePadding: pagePadding,
+    ),
+    _ => ScheduleGridPage(
       items: _items,
       term: _term,
-      conflictingIds: _conflictingIds,
-      onAddClass: () => _openEditor(),
       onAddClassAt: (dayIndex, startMinute) =>
           _openEditor(dayIndex: dayIndex, startMinute: startMinute),
-      onEdit: (item) => _openEditor(item: item),
-      onDelete: _deleteItem,
-    );
-  }
+      onOpenItem: _openItem,
+    ),
+  };
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      // The page goes on behind the floating bar.
       extendBody: true,
-      appBar: AppBar(
-        title: const Text(appTitle),
-        actions: [
-          if (ScheduleOcrService.isSupported)
-            IconButton(
-              onPressed: _scanSchedule,
-              tooltip: 'Scan schedule',
-              icon: const Icon(Icons.document_scanner_outlined),
-            ),
-          IconButton(
-            onPressed: () => widget.onDarkModeChanged(!widget.darkMode),
-            tooltip: widget.darkMode ? 'Use light mode' : 'Use dark mode',
-            icon: Icon(
-              widget.darkMode
-                  ? Icons.light_mode_outlined
-                  : Icons.dark_mode_outlined,
-            ),
-          ),
-          PopupMenuButton<String>(
-            tooltip: 'More options',
-            onSelected: (value) {
-              if (value == 'name') {
-                _changeName();
-              } else if (value == 'reminders') {
-                _setReminderForAllClasses();
-              } else if (value == 'term') {
-                _editTerm();
-              } else if (value == 'widget') {
-                NextClassWidgetService.pin();
-              } else if (value == 'image') {
-                _shareAsImage();
-              } else if (value == 'backup') {
-                _backUpTimetable();
-              } else if (value == 'restore') {
-                _restoreTimetable();
-              }
-            },
-            itemBuilder: (context) => [
-              PopupMenuItem(
-                value: 'reminders',
-                enabled: _items.isNotEmpty,
-                child: const ListTile(
-                  leading: Icon(Icons.notifications_outlined),
-                  title: Text('Reminders for all classes'),
-                ),
-              ),
-              const PopupMenuItem(
-                value: 'term',
-                child: ListTile(
-                  leading: Icon(Icons.date_range_outlined),
-                  title: Text('Term & holidays'),
-                ),
-              ),
-              if (_canPinWidget)
-                const PopupMenuItem(
-                  value: 'widget',
-                  child: ListTile(
-                    leading: Icon(Icons.widgets_outlined),
-                    title: Text('Add home screen widget'),
-                  ),
-                ),
-              PopupMenuItem(
-                value: 'image',
-                enabled: _items.isNotEmpty,
-                child: const ListTile(
-                  leading: Icon(Icons.image_outlined),
-                  title: Text('Share as image'),
-                ),
-              ),
-              const PopupMenuDivider(),
-              PopupMenuItem(
-                value: 'backup',
-                enabled: _items.isNotEmpty,
-                child: const ListTile(
-                  leading: Icon(Icons.ios_share_outlined),
-                  title: Text('Back up timetable'),
-                ),
-              ),
-              const PopupMenuItem(
-                value: 'restore',
-                child: ListTile(
-                  leading: Icon(Icons.restore_outlined),
-                  title: Text('Restore from backup'),
-                ),
-              ),
-              const PopupMenuDivider(),
-              const PopupMenuItem(
-                value: 'name',
-                child: ListTile(
-                  leading: Icon(Icons.badge_outlined),
-                  title: Text('Change name'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(width: 4),
-        ],
-      ),
-      bottomNavigationBar: _TimetabBottomNavigationBar(
-        selectedIndex: _selectedPageIndex,
-        onDestinationSelected: (index) =>
-            setState(() => _selectedPageIndex = index),
+      appBar: _buildAppBar(),
+      bottomNavigationBar: BottomBar(
+        tabs: _tabs,
+        selected: _selectedPageIndex,
+        onSelected: _openPage,
       ),
       body: SafeArea(
         top: false,
         bottom: false,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final wide = constraints.maxWidth >= wideLayoutBreakpoint;
-            // The body extends behind the floating navigation bar, so leave
-            // room for it to keep the last item reachable.
-            final navigationInset = MediaQuery.paddingOf(context).bottom;
-            final pagePadding = EdgeInsets.fromLTRB(
-              wide ? desktopPageHorizontalPadding : mobilePageHorizontalPadding,
-              pageTopPadding,
-              wide ? desktopPageHorizontalPadding : mobilePageHorizontalPadding,
-              pageBottomPadding + navigationInset,
-            );
-
-            final Widget page;
-            if (_selectedPageIndex == 0) {
-              page = _buildDashboardPage(pagePadding, wide);
-            } else if (_selectedPageIndex == 1) {
-              page = _buildListPage(pagePadding);
-            } else {
-              page = _buildGridPage(pagePadding);
-            }
-            return AnimatedSwitcher(
-              duration: const Duration(milliseconds: 180),
-              switchInCurve: Curves.easeOut,
-              switchOutCurve: Curves.easeIn,
-              child: KeyedSubtree(
-                key: ValueKey(_selectedPageIndex),
-                child: page,
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
-class _TimetabBottomNavigationBar extends StatelessWidget {
-  const _TimetabBottomNavigationBar({
-    required this.selectedIndex,
-    required this.onDestinationSelected,
-  });
-
-  final int selectedIndex;
-  final ValueChanged<int> onDestinationSelected;
-
-  static const _destinations = [
-    _BottomNavDestination(
-      label: 'Dashboard',
-      icon: Icons.dashboard_outlined,
-      selectedIcon: Icons.dashboard,
-    ),
-    _BottomNavDestination(
-      label: 'List',
-      icon: Icons.view_agenda_outlined,
-      selectedIcon: Icons.view_agenda,
-    ),
-    _BottomNavDestination(
-      label: 'Grid',
-      icon: Icons.calendar_view_week_outlined,
-      selectedIcon: Icons.calendar_view_week,
-    ),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-
-    return SafeArea(
-      top: false,
-      minimum: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-      child: Center(
-        heightFactor: 1,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: DecoratedBox(
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(24)),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(24),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: colors.surface.withValues(alpha: 0.76),
-                    border: Border.all(
-                      color: colors.onSurface.withValues(alpha: 0.12),
-                    ),
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                  child: SizedBox(
-                    height: 72,
-                    child: Padding(
-                      padding: const EdgeInsets.all(5),
-                      child: Row(
-                        children: [
-                          for (
-                            var index = 0;
-                            index < _destinations.length;
-                            index++
-                          ) ...[
-                            Expanded(
-                              child: _BottomNavItem(
-                                destination: _destinations[index],
-                                selected: index == selectedIndex,
-                                onTap: () => onDestinationSelected(index),
-                              ),
-                            ),
-                            if (index < _destinations.length - 1)
-                              const SizedBox(width: 4),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+        child: Builder(
+          builder: (context) => IndexedStack(
+            index: _selectedPageIndex,
+            children: [
+              for (var index = 0; index < _tabs.length; index++)
+                if (_openedPages.contains(index))
+                  _buildPage(context, index)
+                else
+                  const SizedBox.shrink(),
+            ],
           ),
         ),
       ),
     );
   }
-}
-
-class _BottomNavItem extends StatelessWidget {
-  const _BottomNavItem({
-    required this.destination,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final _BottomNavDestination destination;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final foregroundColor = selected ? colors.onPrimary : colors.onSurface;
-
-    return Semantics(
-      selected: selected,
-      button: true,
-      child: Material(
-        color: selected ? colors.primary : Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(24),
-          child: SizedBox(
-            height: 58,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  selected ? destination.selectedIcon : destination.icon,
-                  color: foregroundColor,
-                  size: 22,
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  destination.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: foregroundColor,
-                    fontSize: 12,
-                    fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _BottomNavDestination {
-  const _BottomNavDestination({
-    required this.label,
-    required this.icon,
-    required this.selectedIcon,
-  });
-
-  final String label;
-  final IconData icon;
-  final IconData selectedIcon;
 }

@@ -115,7 +115,7 @@ void main() {
     });
     await tester.pumpWidget(const TimeTabApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('List'));
+    await tester.tap(find.text('Classes'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Mon'));
     await tester.pumpAndSettle();
@@ -161,15 +161,61 @@ void main() {
           '"color":4292753960}]',
     });
 
+    Future<void> tap(Finder finder) async {
+      if (finder.evaluate().isEmpty) {
+        // Further up in a list that was scrolled to its end.
+        await tester.drag(
+          find.byType(Scrollable).hitTestable().first,
+          const Offset(0, 3000),
+        );
+        await tester.pumpAndSettle();
+      }
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: 'after $finder');
+    }
+
+    /// Scrolls to the end, so everything on the page is laid out.
+    Future<void> toEnd() async {
+      await tester.drag(
+        find.byType(Scrollable).hitTestable().first,
+        const Offset(0, -3000),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
     await tester.pumpWidget(const TimeTabApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('List'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Grid'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('add-class-button')));
-    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    await toEnd();
+
+    await tap(find.byTooltip('Settings'));
+    await toEnd();
+    await tap(find.text('Term & holidays'));
+    await toEnd();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tap(find.text('Share as image'));
+    await toEnd();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tap(find.text('Reminders for all classes'));
+    await tap(find.text('Off'));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tap(find.text('Classes'));
+    await tap(find.text('PE'));
+    await tap(find.text('Edit'));
+    await toEnd();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tap(find.text('Week'));
+    await tap(find.byKey(const ValueKey('add-class-button')));
+    await toEnd();
   });
 
   testWidgets('edits a class whose reminder came from a backup', (
@@ -184,14 +230,151 @@ void main() {
     });
     await tester.pumpWidget(const TimeTabApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('List'));
+    await tester.tap(find.text('Classes'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Mon'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Odd Reminder'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
 
     expect(find.text('Edit class'), findsOneWidget);
     expect(find.text('2 minutes before'), findsOneWidget);
+  });
+
+  group('with one class', () {
+    Future<void> open(WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({
+        'timetab.profile.studentName': 'Alex',
+        'timetab.schedule.items':
+            '[{"id":"bio","title":"Biology","room":"Lab 4","instructor":"",'
+            '"dayIndex":0,"startMinute":480,"endMinute":540,'
+            '"color":4283217777}]',
+      });
+      await tester.pumpWidget(const TimeTabApp());
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tap(WidgetTester tester, Finder finder) async {
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('settings show a change right away', (tester) async {
+      await open(tester);
+      await tap(tester, find.byTooltip('Settings'));
+      await tap(tester, find.text('Your name'));
+      await tester.enterText(find.byType(TextFormField), 'Maya');
+      await tap(tester, find.text('Save'));
+      expect(find.text('Maya'), findsOneWidget);
+
+      await tap(tester, find.text('Reminders for all classes'));
+      await tap(tester, find.text('30'));
+      expect(find.text('30 minutes before'), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.textContaining(', Maya'), findsOneWidget);
+    });
+
+    testWidgets('a class can ring like an alarm', (tester) async {
+      await open(tester);
+      await tap(tester, find.text('Classes'));
+      await tap(tester, find.text('Mon'));
+      await tap(tester, find.text('Biology'));
+      expect(find.text('No reminder'), findsOneWidget);
+      await tap(tester, find.text('Edit'));
+      await tester.ensureVisible(find.text('Reminder'));
+      await tester.pumpAndSettle();
+      // Without a reminder there is nothing to ring.
+      expect(find.text('Alarm'), findsNothing);
+      await tap(tester, find.text('Reminder'));
+      await tap(tester, find.text('10'));
+      await tester.ensureVisible(find.text('Alarm'));
+      await tester.pumpAndSettle();
+      final notification = find.widgetWithText(ChoiceChip, 'Notification');
+      expect(tester.widget<ChoiceChip>(notification).selected, isTrue);
+      await tap(tester, find.text('Alarm'));
+      expect(find.textContaining('until you stop it'), findsOneWidget);
+      await tap(tester, find.text('Save'));
+
+      expect(find.byTooltip('Alarm 10 min before'), findsOneWidget);
+      final preferences = await SharedPreferences.getInstance();
+      expect(
+        preferences.getString('timetab.schedule.items'),
+        contains('"alarm":true'),
+      );
+    });
+
+    testWidgets('choosing a reminder does not reopen the keyboard', (
+      tester,
+    ) async {
+      await open(tester);
+      await tap(tester, find.text('Classes'));
+      await tap(tester, find.byKey(const ValueKey('add-class-button')));
+      await tester.enterText(find.byType(TextFormField).first, 'Art');
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.ensureVisible(find.text('Reminder'));
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Reminder'));
+      await tap(tester, find.text('10'));
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(find.text('Alarm').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('settings open the privacy policy', (tester) async {
+      await open(tester);
+      await tap(tester, find.byTooltip('Settings'));
+      await tester.scrollUntilVisible(find.text('Privacy policy'), 200);
+      await tap(tester, find.text('Privacy policy'));
+      expect(find.text('Photos you scan'), findsOneWidget);
+    });
+
+    testWidgets('deletes a class from its sheet', (tester) async {
+      await open(tester);
+      await tap(tester, find.text('Classes'));
+      await tap(tester, find.text('Mon'));
+      await tap(tester, find.text('Biology'));
+      expect(find.text('Lab 4'), findsWidgets);
+      await tap(tester, find.text('Delete'));
+
+      expect(find.text('Biology'), findsNothing);
+      expect(find.text('Biology deleted'), findsOneWidget);
+    });
+
+    testWidgets('asks before leaving a changed form', (tester) async {
+      await open(tester);
+      await tap(tester, find.text('Classes'));
+      await tap(tester, find.byKey(const ValueKey('add-class-button')));
+
+      // Nothing changed yet, so there is nothing to ask.
+      await tap(tester, find.byTooltip('Back'));
+      expect(find.text('Add a class'), findsNothing);
+
+      await tap(tester, find.byKey(const ValueKey('add-class-button')));
+      await tester.enterText(find.byType(TextFormField).first, 'Art');
+      await tester.pump();
+      await tap(tester, find.byTooltip('Back'));
+      await tap(tester, find.text('Keep editing'));
+      expect(find.text('Art'), findsOneWidget);
+
+      await tap(tester, find.byTooltip('Back'));
+      await tap(tester, find.text('Leave'));
+      expect(find.text('Add a class'), findsNothing);
+    });
+
+    testWidgets('the names of the days stay above the hours', (tester) async {
+      await open(tester);
+      await tap(tester, find.text('Week'));
+      final top = tester.getTopLeft(find.text('Mon')).dy;
+      await tester.drag(
+        find.byType(ListView).hitTestable(),
+        const Offset(0, -300),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('Mon')).dy, closeTo(top, 8));
+    });
   });
 }
