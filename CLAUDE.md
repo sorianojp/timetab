@@ -13,4 +13,9 @@ flutter-dev, qa (schedule parser/reminder tests), reviewer, mobile-release (only
 - Never print or commit `.env` values, keys, or keystores.
 
 ## Notes
-Write decisions and task summaries to `~/JP/vault/time_tab/`.
+Project memory is an Obsidian vault at `~/Projects/vault/`, outside this repo.
+- Before starting work, read `TimeTab/TimeTab - Status.md` and `TimeTab/TimeTab - Decisions.md` there. For how the app is built, read `TimeTab/TimeTab - Architecture.md`.
+- Before changing the design, or releasing, read the notes in `Shared/`. Nay, Ano Ulam uses them too.
+- After finishing work, write new decisions in the Decisions note as dated lines, bring the Status note up to date, and change `updated` at the top.
+- Notes can be out of date. If a note and the code disagree, trust the code and fix the note.
+- Never write passwords or keys in the vault.
