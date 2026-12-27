@@ -1,0 +1,6 @@
+st/
+seg/
+prof*/
+node_modules/
+package*.json
+/*.wav
