@@ -45,4 +45,9 @@ post_install do |installer|
       config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.5'
     end
   end
+
+  # Lets the scanner run in the simulator of a Mac with an Apple chip. Not at
+  # the top: this folder does not exist yet on a new copy of the project.
+  require File.expand_path('.symlinks/plugins/google_mlkit_commons/ios/scripts/apple_silicon_simulator', __dir__)
+  mlkit_apple_silicon_simulator_patch(installer)
 end
