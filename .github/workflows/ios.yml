@@ -1,0 +1,80 @@
+# Builds the iPhone app on GitHub's Mac and opens it in the simulator.
+# It needs no Apple account, and it uploads nothing to Apple.
+name: iPhone build
+
+on:
+  push:
+    branches: [main, ios-version]
+    paths: ['ios/**', 'lib/**', 'fonts/**', 'pubspec.*', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    # Stops when any part of a command fails.
+    shell: bash
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      FLUTTER_VERSION: 3.50.4
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Get Flutter
+        run: |
+          git clone -q --depth 1 -b "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      - name: Get packages
+        run: |
+          flutter --version
+          xcodebuild -version
+          flutter pub get
+
+      - name: Build for a real iPhone, without signing
+        run: flutter build ios --release --no-codesign 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Build for the simulator
+        run: flutter build ios --simulator --debug 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Open it in the simulator
+        run: |
+          exec > >(tee "$RUNNER_TEMP/build.log") 2>&1
+          app=build/ios/iphonesimulator/Runner.app
+          if [ -d ios/ShareExtension ]; then
+            test -d "$app/PlugIns/ShareExtension.appex" || { echo "Error: Share is not inside the app"; exit 1; }
+          fi
+          id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
+          phone=$(xcrun simctl list devices available | grep -E '^ +iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot "$phone"
+          xcrun simctl bootstatus "$phone" -b
+          xcrun simctl install "$phone" "$app"
+          pid=$(xcrun simctl launch "$phone" "$id" | awk '{print $2}')
+          sleep 30
+          xcrun simctl io "$phone" screenshot "$RUNNER_TEMP/opened.png"
+          ps -p "$pid" > /dev/null || { echo "Error: the app closed by itself"; exit 1; }
+          echo "::notice::$id opened in the simulator and stayed open"
+
+      - name: Keep the picture
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: opened
+          path: ${{ runner.temp }}/opened.png
+          if-no-files-found: ignore
+
+      # Shows the problem on the page of the build, without opening the log.
+      - name: Show what went wrong
+        if: failure()
+        run: |
+          log="$RUNNER_TEMP/build.log"
+          [ -f "$log" ] || exit 0
+          grep -iE 'error|cycle' "$log" | sort -u | head -8 | while read -r line; do echo "::error::$line"; done
+          echo "::error::$(tail -40 "$log" | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
