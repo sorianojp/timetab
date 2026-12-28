@@ -146,21 +146,20 @@ flutter test tool/store_screenshots_test.dart --update-goldens
 
 **Cost:** the Apple Developer Program is 99 US dollars every year. If you stop paying, the app leaves the App Store. One membership covers both TimeTab and Nay, Ano Ulam.
 
-**Apple's share:** 30% of each sale, or 15% if you join the App Store Small Business Program. Join it before you start selling.
+**Price:** the app is free, the same as on Google Play. Then Apple takes nothing, and you do not need the **Paid Apps** agreement, or bank and tax details.
 
 1. Join at https://developer.apple.com/programs/
-2. In App Store Connect, open **Business**, accept the **Paid Apps** agreement, and add your bank and tax details. You need this to sell the app, even at ₱49.
-3. Create the app with the ID `com.jps.timetab`. Do this early, because the app name must not be taken. "TimeTab" is short, so have a second name ready, such as "TimeTab: Class Timetable".
-4. Set the price. Google Play has ₱49 in the Philippines, with local prices in other countries.
-5. Say if you are a **trader** under European Union law. Apple asks everyone, even if you do not sell there. A trader's address, phone and email show on the EU store page.
-6. Fill in the store page:
+2. In App Store Connect, create the app with the ID `com.jps.timetab`. Do this early, because the app name must not be taken. "TimeTab" is short, so have a second name ready, such as "TimeTab: Class Timetable".
+3. Set the price to **free**.
+4. Say if you are a **trader** under European Union law. Apple asks everyone, even if you do not sell there. A trader's address, phone and email show on the EU store page.
+5. Fill in the store page:
    - **Texts:** the App Store ones in `store/STORE_LISTING.md`
    - **Privacy policy link:** https://sorianojp.github.io/timetab/ (merge `ios-version` into `main` first, see "Save your work")
    - **Support link:** a page where people can contact you
    - **Screenshots:** the 5 pictures in `store/screenshots/ios`. Do not use the Android ones.
    - **Age rating:** answer Apple's questions. The app has no violence, sexual content, gambling or chat.
    - **Review notes:** ready in `store/STORE_LISTING.md`
-7. Fill in **App Privacy**. Do not copy Nay, Ano Ulam's answer here. TimeTab's scanner sends technical information to Google, so "Data Not Collected" is wrong:
+6. Fill in **App Privacy**. Do not copy Nay, Ano Ulam's answer here. TimeTab's scanner sends technical information to Google, so "Data Not Collected" is wrong:
 
 | Question | Answer |
 |---|---|
@@ -173,7 +172,7 @@ flutter test tool/store_screenshots_test.dart --update-goldens
 
    Google does not give the exact boxes to tick, so this is our reading of its page. Read that page again before you send: https://developers.google.com/ml-kit/ios-data-disclosure
 
-8. Build the file:
+7. Build the file:
 
 ```bash
 flutter build ipa
@@ -181,8 +180,8 @@ flutter build ipa
 
    The file is in `build/ios/ipa`.
 
-9. Upload it with Apple's free **Transporter** app. If Apple asks about encryption, the app uses only the normal secure connection (HTTPS) of Google's scanner.
-10. Test it with **TestFlight** on a real iPhone. Test scanning and reminders again, because this is the real release build. Then send it for review.
+8. Upload it with Apple's free **Transporter** app. If Apple asks about encryption, the app uses only the normal secure connection (HTTPS) of Google's scanner.
+9. Test it with **TestFlight** on a real iPhone. Test scanning and reminders again, because this is the real release build. Then send it for review.
 
 For each new upload, raise the number after the `+` in `pubspec.yaml`.
 
@@ -234,7 +233,6 @@ The project notes (`vault`) are on the Windows computer and not in this repo, so
 - Review rules: https://developer.apple.com/app-store/review/guidelines/
 - Free account limits: https://developer.apple.com/support/compare-memberships/
 - Developer Program: https://developer.apple.com/programs/whats-included/
-- Small Business Program: https://developer.apple.com/app-store/small-business-program/
 - Trader status: https://developer.apple.com/help/app-store-connect/manage-compliance-information/manage-european-union-digital-services-act-trader-requirements/
 - Screenshot sizes: https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/
 - AlarmKit: https://developer.apple.com/documentation/alarmkit

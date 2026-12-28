@@ -12,7 +12,7 @@ Copy for Google Play and the App Store, plus the answers to each store's privacy
 | Subtitle (App Store, 30 chars) | Class timetable & reminders |
 | Category | Education (Play) / Education (App Store) |
 | Package / bundle ID | `com.jps.timetab` |
-| Price | Paid: PHP 49 in the Philippines, local prices elsewhere |
+| Price | Free |
 | Contains ads | No |
 | In-app purchases | No |
 | Privacy policy URL | https://sorianojp.github.io/timetab/ (works after GitHub Pages is turned on for the `docs` folder) |
