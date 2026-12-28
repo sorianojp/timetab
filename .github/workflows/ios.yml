@@ -98,5 +98,5 @@ jobs:
         run: |
           log="$RUNNER_TEMP/build.log"
           [ -f "$log" ] || exit 0
-          grep -E 'error:|Error:|Cycle inside|Error \(Xcode' "$log" | cut -c1-400 | sort -u | head -8 | while read -r line; do echo "::error::$line"; done
+          grep -E 'error:|Error:|Cycle inside|Error \(Xcode' "$log" | cut -c1-400 | sort -u | head -8 | while read -r line; do echo "::error::$line"; done || true
           echo "::error::$(tail -40 "$log" | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
