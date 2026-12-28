@@ -4,7 +4,9 @@ How to test TimeTab on iPhone and put it on the App Store, using a Mac. Updated 
 
 Steps 1 to 6 are free. You pay Apple only at step 7.
 
-**What was checked:** all the parts below were made on Windows with Flutter 3.50.4, and the app's own tests pass there. Nothing has run on a Mac or an iPhone yet.
+**What was checked:** all the parts below were made on Windows with Flutter 3.50.4, and the app's own tests pass there. On December 28, 2026, GitHub's Mac built the app for a real iPhone (without signing) and opened it in the iPhone simulator, and it stayed open. Nobody has used it on a real iPhone yet, so scanning and reminders still need your test. That was an Intel Mac, so the scanner fix for the simulator on Apple-chip Macs (step 3) is not tested either.
+
+GitHub does this again after each push that changes the app. See the **Actions** page of the project on GitHub.
 
 ## What is ready
 
