@@ -1,6 +1,6 @@
 # Captions for the promo videos
 
-Post only after the app is live on Google Play. Never say "free": the app is paid.
+The app is live on Google Play since December 2026, and it is free: https://play.google.com/store/apps/details?id=com.jps.timetab
 
 ## TikTok (tall video)
 
@@ -83,5 +83,5 @@ Scan your class schedule with one photo 📸 #classschedule #studentapp #shorts
 - Open the Google Play link once to check that it works.
 - Put the link in the TikTok and Instagram profile, because links in captions there can't be tapped.
 - Pin a first comment, such as: "What's your hardest class this term? 👇"
-- If someone asks "Is it free?", answer: "It's a paid app, with no ads and no account." In the Philippines it is ₱49.
+- If someone asks "Is it free?", answer: "Yes, it's free, with no ads and no account."
 - If the site asks about AI content, say yes for the version with the voice.
