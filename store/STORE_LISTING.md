@@ -27,7 +27,7 @@ Copy for Google Play and the App Store, plus the answers to each store's privacy
 
 > Snap a photo of your registration form and TimeTab builds your weekly timetable. See your next class at a glance and get a reminder before it starts.
 
-## Full description (both stores)
+## Full description (Google Play)
 
 > TimeTab is a simple class timetable for students. Add your classes once and always know where you need to be next.
 >
@@ -53,15 +53,47 @@ Copy for Google Play and the App Store, plus the answers to each store's privacy
 > **Private by design**
 > No account, no sign-up, no ads. Your classes and photos are not sent to us.
 
+## Full description (App Store)
+
+Apple does not allow the names of other phones, and the widget and the alarm are only on Android.
+
+> TimeTab is a simple class timetable for students. Add your classes once and always know where you need to be next.
+>
+> **Scan your schedule**
+> Take a photo of your registration form or printed schedule and TimeTab reads it for you: subjects, days, times, rooms and teachers. Review the classes, fix anything, and import them in one tap. Scanning happens on your phone.
+>
+> **Know what's next**
+> Today shows the class happening now, how long is left, and what comes after, with all of today's classes below.
+>
+> **Reminders that fit your term**
+> Get a notification before each class, from 5 minutes to an hour ahead. Set your term dates and holidays so reminders stop on days off and after finals. Classes that alternate weeks (Week A / Week B) are supported too.
+>
+> **Your week, your way**
+> - Classes day by day, and a weekly grid you can tap to add a class
+> - Add a class to several days at once
+> - Clash warnings when two classes overlap
+> - A color and picture for every subject
+> - Dark mode, and 12- or 24-hour time to match your phone
+>
+> **Share and keep it safe**
+> Share your timetable as an image in your class group chat. Back up your timetable to a file and restore it on a new phone.
+>
+> **Private by design**
+> No account, no sign-up, no ads. Your classes and photos are not sent to us.
+
 ## Keywords (App Store, max 100 characters)
 
-> timetable,class schedule,school,student,college,reminder,planner,ocr,scan,semester,lecture,widget
+> timetable,class schedule,school,student,college,reminder,planner,ocr,scan,semester,lecture,exam
 
 (95 characters)
 
-## What's new (first release)
+## What's new (first release, Google Play)
 
 > First release of TimeTab: scan your schedule, reminders and alarms, term dates and holidays, Week A/B classes, home screen widget, and backups.
+
+## What's new (first release, App Store)
+
+> First release of TimeTab: scan your schedule, class reminders, term dates and holidays, Week A/B classes, and backups.
 
 ---
 
@@ -112,7 +144,7 @@ Ages 13 and older (students). Do not select the under-13 groups: Google's Famili
 
 | Question | Answer |
 |---|---|
-| Do you or your third-party partners collect data from this app? | **Yes**, because of ML Kit: **Diagnostics** and **Identifiers → Device ID**, for analytics, not linked to the user and not used for tracking. Check this against ML Kit's own page for iOS before sending. |
+| Do you or your third-party partners collect data from this app? | **Yes**, because of ML Kit: **Diagnostics**, **Identifiers → Device ID** and **Usage Data → Product Interaction**, for analytics, not linked to the user and not used for tracking. Check this against ML Kit's own page for iOS before sending. |
 | Tracking | No |
 
 ### Usage descriptions already in `Info.plist`
