@@ -8,6 +8,11 @@ on:
     paths: ['ios/**', 'lib/**', 'fonts/**', 'pubspec.*', '.github/workflows/ios.yml']
   workflow_dispatch:
 
+# A newer push replaces a build that is still waiting.
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
