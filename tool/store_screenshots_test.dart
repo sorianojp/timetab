@@ -2,7 +2,7 @@
 //
 //   flutter test tool/store_screenshots_test.dart --update-goldens
 //
-// Output: store/screenshots/{android,ios}/*.png
+// Output: store/screenshots/{android,ios,ios-medium}/*.png
 // Not part of the normal test run (it lives outside test/).
 // ignore_for_file: invalid_use_of_visible_for_testing_member
 import 'dart:io';
@@ -24,6 +24,8 @@ const _sizes = {
   'android': Size(1080, 1920),
   // App Store 6.7" iPhone.
   'ios': Size(1290, 2796),
+  // App Store 6.3" iPhone. App Store Connect asks for this size.
+  'ios-medium': Size(1206, 2622),
 };
 
 class _FakeOcr extends ScheduleOcrService {
@@ -63,6 +65,7 @@ String _demoItems() {
   final today = now.weekday - 1;
   final nowMinute = now.hour * 60 + now.minute;
   // A class in progress today keeps the dashboard lively whenever this runs.
+  // Literature moves on a Tuesday, so it does not clash with that class.
   final start = (nowMinute - 25).clamp(0, 1300);
   String entry(
     String id,
@@ -80,7 +83,7 @@ String _demoItems() {
       '"dayIndex":$day,"startMinute":$startMinute,"endMinute":$endMinute,'
       '"color":$color,"reminderMinutesBefore":$reminder,"weekPattern":$pattern}';
 
-  return '[${[entry('a', 'Data Structures', 'CL 3', 'Engr. Paolo Lim', today, start, start + 90, 0xFF2563EB), entry('b', 'Calculus', 'Rm 204', 'Dr. Ana Reyes', today, (start + 120).clamp(0, 1380), (start + 210).clamp(0, 1439), 0xFF0F766E), entry('c', 'Intro to Computing', 'Rm 301', 'Mr. Juan Cruz', 0, 480, 540, 0xFF9333EA), entry('d', 'Intro to Computing', 'Rm 301', 'Mr. Juan Cruz', 2, 480, 540, 0xFF9333EA), entry('e', 'Intro to Computing', 'Rm 301', 'Mr. Juan Cruz', 4, 480, 540, 0xFF9333EA), entry('f', 'Physics Lab', 'Lab 2', 'Dr. Lee', 2, 780, 960, 0xFFEA580C, reminder: 15, pattern: 1), entry('g', 'Chemistry Lab', 'Lab 4', 'Ms. Cruz', 2, 780, 960, 0xFFDB2777, reminder: 15, pattern: 2), entry('h', 'Literature', 'Rm 110', 'Mr. Santos', 1, 600, 690, 0xFFCA8A04), entry('i', 'Physical Education', 'Gym', 'Coach Ramos', 3, 420, 540, 0xFF16A34A)].join(',')}]';
+  return '[${[entry('a', 'Data Structures', 'CL 3', 'Engr. Paolo Lim', today, start, start + 90, 0xFF2563EB), entry('b', 'Calculus', 'Rm 204', 'Dr. Ana Reyes', today, (start + 120).clamp(0, 1380), (start + 210).clamp(0, 1439), 0xFF0F766E), entry('c', 'Intro to Computing', 'Rm 301', 'Mr. Juan Cruz', 0, 480, 540, 0xFF9333EA), entry('d', 'Intro to Computing', 'Rm 301', 'Mr. Juan Cruz', 2, 480, 540, 0xFF9333EA), entry('e', 'Intro to Computing', 'Rm 301', 'Mr. Juan Cruz', 4, 480, 540, 0xFF9333EA), entry('f', 'Physics Lab', 'Lab 2', 'Dr. Lee', 2, 780, 960, 0xFFEA580C, reminder: 15, pattern: 1), entry('g', 'Chemistry Lab', 'Lab 4', 'Ms. Cruz', 2, 780, 960, 0xFFDB2777, reminder: 15, pattern: 2), entry('h', 'Literature', 'Rm 110', 'Mr. Santos', today == 1 ? 4 : 1, 600, 690, 0xFFCA8A04), entry('i', 'Physical Education', 'Gym', 'Coach Ramos', 3, 420, 540, 0xFF16A34A)].join(',')}]';
 }
 
 void main() {
