@@ -93,6 +93,21 @@ void main() {
     });
   });
 
+  test('keeps the room number when the scan splits it from "Rm"', () {
+    final classes = parseScheduleText([
+      'IT 101   Intro to Computing   MWF   8:00-9:00 AM   Rm   301   Mr. Juan Cruz',
+      'MATH 102   Calculus   Rm   9:30-11:00 AM   TTh',
+    ]);
+
+    expect(
+      classes.where((c) => c.title == 'Intro to Computing').first.room,
+      'Rm 301',
+    );
+    final calculus = classes.where((c) => c.title == 'Calculus').first;
+    expect(calculus.startMinute, 9 * 60 + 30);
+    expect(calculus.endMinute, 11 * 60);
+  });
+
   test('groupLinesIntoRows merges cells on the same line', () {
     final rows = groupLinesIntoRows([
       const OcrLine('8:00-9:00 AM', Rect.fromLTWH(300, 102, 80, 20)),
