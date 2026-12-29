@@ -83,7 +83,7 @@ List<ParsedClass> parseScheduleText(Iterable<String> rows) {
   List<int>? headerDays;
 
   for (final rawRow in rows) {
-    final row = rawRow.trim();
+    final row = _joinSplitRooms(rawRow.trim());
     if (row.isEmpty) {
       continue;
     }
@@ -576,6 +576,16 @@ final _codePattern = RegExp(r'^[A-Za-z]{1,6}\s?-?\d{1,4}[A-Za-z]?$');
     instructor: instructor.replaceAll(RegExp(r'\s+'), ' '),
   );
 }
+
+/// OCR sometimes returns "Rm" and "301" as separate cells. Alone, the number
+/// would be dropped, so put the two back together.
+String _joinSplitRooms(String row) => row.replaceAllMapped(
+  RegExp(
+    r'\b(rm|rrn|room)(\.?)\s{2,}(?=#?[A-Za-z]?\d[\w-]*(?:\s|$))',
+    caseSensitive: false,
+  ),
+  (match) => '${match[1]}${match[2]} ',
+);
 
 /// OCR often reads "m" as "rn" ("Rrn 204"), so repair the room prefix.
 String _fixCommonOcrMistakes(String field) =>
